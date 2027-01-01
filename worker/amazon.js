@@ -49,10 +49,11 @@ export function codigoDe(direccion) {
   } catch { return null; }
 }
 
+const sinRespuesta = () => { throw new ErrorAmazon('sin respuesta', 0); };
 const api = (ruta, cuerpo) => fetch('https://api.amazon.com' + ruta, {
   method: 'POST', signal: AbortSignal.timeout(ESPERA),
   headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': AGENTE, 'x-amzn-identity-auth-domain': 'api.amazon.com' }, body: JSON.stringify(cuerpo),
-});
+}).catch(sinRespuesta);
 const pedidoRegistro = (r, tokens, auth) => ({
   requested_token_type: tokens, cookies: { website_cookies: [], domain: '.amazon.com' },
   registration_data: {
@@ -112,7 +113,7 @@ async function pedir(cred, direccion, mas = {}) {
     if (u.protocol !== 'https:' || !(deAmazon(u.hostname) || deArchivos(u.hostname))) throw new ErrorAmazon('destino inesperado', 0);
     const h = deAmazon(u.hostname) ? { ...extra, ...firmar(cred, 'GET', u.pathname + u.search) } : extra;
     if (cred.cuenta) cred.cuenta.n++; // Cloudflare limita los pedidos por llamada
-    const r = await fetch(u.href, { headers: h, redirect: 'manual', signal: AbortSignal.timeout(ESPERA) });
+    const r = await fetch(u.href, { headers: h, redirect: 'manual', signal: AbortSignal.timeout(ESPERA) }).catch(sinRespuesta);
     const destino = r.status >= 300 && r.status < 400 && r.headers.get('location');
     if (!destino) return r;
     await r.body?.cancel();

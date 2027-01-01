@@ -9,14 +9,15 @@ const st = { ...LIMPIO, datos: leer(), sesion: true, ocupado: false, sinRed: fal
 const AVISOS = {
   'sin-clave': 'Falta cargar el secreto CLAVE en Cloudflare, de 20 caracteres o más.', clave: 'Esa clave no es correcta.', codigo: 'Ese código no existe, ya se usó o venció.', nombre: 'Escribí tu nombre.',
   'sin-cuenta': 'Esa invitación es para quienes ya tienen cuenta.', vencido: 'Ese ingreso venció. Empezá de nuevo.', direccion: 'Esa dirección no trae el código de Amazon. Copiala completa.',
-  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', red: 'No hay conexión. Probá de nuevo.',
+  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', red: 'No hay conexión. Probá de nuevo.', servidor: 'El servidor no está respondiendo bien. Puede ser la publicación en Cloudflare.',
 };
 const falla = (e) => AVISOS[e.error] || (e.error === 'amazon' ? `Amazon no respondió bien (${[e.paso, e.estado, e.detalle].filter(Boolean).join(', ')}).` : `Algo falló (${e.detalle || e.error || 'sin detalle'}).`);
 
 async function pedir(accion, datos = {}) {
   let r, j;
-  try { r = await fetch('/api/' + accion, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) }); j = await r.json(); } catch { st.sinRed = true; throw { error: 'red' }; }
+  try { r = await fetch('/api/' + accion, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) }); } catch { st.sinRed = true; throw { error: 'red' }; }
   st.sinRed = false;
+  try { j = await r.json(); } catch { throw { error: 'servidor', detalle: r.status }; } // contestó, pero no es nuestro servidor
   if (!r.ok) throw j;
   if (j.estado) { st.datos = j.estado; st.sesion = true; try { localStorage.setItem(GUARDADO, JSON.stringify(j.estado)); } catch { /* la próxima tarda un poco más */ } }
   return j;
