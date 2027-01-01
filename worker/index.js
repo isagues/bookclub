@@ -253,6 +253,8 @@ const acciones = {
   },
   async esperando(env, yo) {
     const k = 'codigo:' + yo.id, p = await secreto.leer(env, k);
+    // Ya se conectó y la respuesta anterior no llegó al celu, por ejemplo porque pasó a otra app.
+    if (!p && await secreto.leer(env, 'amazon:' + yo.id)) return { listo: true };
     if (!p || p.vence < Date.now()) throw new Falla('vencido');
     const r = await amz.preguntarCodigo(p).catch(async (e) => { await secreto.borrar(env, k); throw e; });
     if (r.ampliar) await secreto.guardar(env, k, { ...p, amplio: true });

@@ -22,7 +22,7 @@ async function pedir(accion, datos = {}) {
   if (j.estado) { st.datos = j.estado; st.sesion = true; try { localStorage.setItem(GUARDADO, JSON.stringify(j.estado)); } catch { /* la próxima tarda un poco más */ } }
   return j;
 }
-function olvidar() { Object.assign(st, LIMPIO, { datos: null, sesion: false, libros: null, usuarios: null }); try { localStorage.removeItem(GUARDADO); } catch { /* nada */ } }
+function olvidar() { anotar(); Object.assign(st, LIMPIO, { datos: null, sesion: false, libros: null, usuarios: null }); try { localStorage.removeItem(GUARDADO); } catch { /* nada */ } }
 async function hacer(f) {
   if (st.ocupado) return;
   Object.assign(st, { ocupado: true, aviso: '' }); dibujar();
@@ -59,6 +59,7 @@ function cambioRuta() {
     st.codigo = r.slice(2); history.replaceState(null, '', '#/'); abrirInvitacion(); return;
   }
   Object.assign(st, LIMPIO);
+  if (r === 'conectar' && st.datos && (st.conexion = pendiente())) esperar();
   dibujar(); scrollTo(0, 0);
   if (!st.datos) return;
   if (r === 'nueva' || r === 'copia') { st.libros = null; dibujar(); hacer(() => traerLibros(0)); }
@@ -85,15 +86,20 @@ async function abrirInvitacion() {
 async function entro() { Object.assign(st, { invita: null, codigo: '', duenio: false }); await pedir('inicio'); if (!st.datos.yo.conectado) ir('conectar'); }
 
 // ---- conectar con un código ----
+// Mientras la persona está en Amazon, el celu puede cerrar esta pestaña: el código queda guardado y al volver sigue.
+const PENDIENTE = 'bookclub.codigo';
+const anotar = (c) => { try { if (c) localStorage.setItem(PENDIENTE, JSON.stringify(c)); else localStorage.removeItem(PENDIENTE); } catch { /* solo anda sin recargar */ } };
+const pendiente = () => { try { const c = JSON.parse(localStorage.getItem(PENDIENTE)); return c?.vence > Date.now() ? c : null; } catch { return null; } };
 let espera = 0;
 function esperar() {
   clearTimeout(espera);
   const c = st.conexion;
-  if (!c?.codigo) return;
+  if (!c?.codigo || c.preguntando) return;
   espera = setTimeout(async () => {
     if (st.conexion !== c) return;
-    if (Date.now() > c.vence) { Object.assign(st, { conexion: null, aviso: 'El código venció. Pedí otro.' }); return dibujar(); }
-    try { if (!document.hidden && (await pedir('esperando')).listo) { if (st.conexion === c) { listo(); dibujar(); } return; } } catch (e) { if (e.error !== 'red') { Object.assign(st, { conexion: null, aviso: falla(e) }); return dibujar(); } }
+    if (Date.now() > c.vence) { anotar(); Object.assign(st, { conexion: null, aviso: 'El código venció. Pedí otro.' }); return dibujar(); }
+    c.preguntando = true;
+    try { if (!document.hidden && (await pedir('esperando')).listo) { if (st.conexion === c) { listo(); dibujar(); } return; } } catch (e) { if (e.error !== 'red') { if (e.error !== 'servidor') anotar(); if (st.conexion === c) { Object.assign(st, { conexion: null, aviso: falla(e) }); dibujar(); } return; } } finally { c.preguntando = false; }
     esperar();
   }, c.cada * 1000);
 }
@@ -106,7 +112,7 @@ function esperarPase() {
     esperarPase();
   }, 4000);
 }
-function listo() { st.conexion = null; const ls = st.datos.lecturas; ir(ls.length === 1 ? 'l/' + ls[0].id : ''); }
+function listo() { anotar(); st.conexion = null; const ls = st.datos.lecturas; ir(ls.length === 1 ? 'l/' + ls[0].id : ''); }
 
 async function linkDe(r) { await traerUsuarios(); const u = st.usuarios.find((x) => x.id === r.persona); st.invitacion = { para: r.persona, url: url(r.codigo), texto: `${u?.nombre}, este es tu link para entrar a Bookclub` }; }
 // Firefox en Android necesita el link adentro del texto: con `url` no avisa que terminó y no deja compartir de nuevo. Visto en Dividimos.
@@ -116,10 +122,10 @@ const url = (c) => `${location.origin}/#i=${c}`;
 const ACCIONES = {
   duenio: () => { st.duenio = !st.duenio; st.aviso = ''; dibujar(); },
   olvidar: () => { Object.assign(st, { invita: null, codigo: '' }); dibujar(); },
-  codigo: () => hacer(async () => { st.conexion = null; const c = await pedir('conectar'); st.conexion = { codigo: c.codigo, cada: c.cada, vence: c.vence }; esperar(); }),
-  traer: () => hacer(async () => { st.conexion = { traer: (await pedir('traer')).codigo }; esperarPase(); }),
+  codigo: () => hacer(async () => { st.conexion = null; const c = await pedir('conectar'); st.conexion = { codigo: c.codigo, cada: c.cada, vence: c.vence }; anotar(st.conexion); esperar(); }),
+  traer: () => hacer(async () => { anotar(); st.conexion = { traer: (await pedir('traer')).codigo }; esperarPase(); }),
   volver: () => { st.conexion = null; dibujar(); },
-  manual: () => hacer(async () => { st.conexion = { manual: true, direccion: (await pedir('enlace')).direccion }; }),
+  manual: () => hacer(async () => { anotar(); st.conexion = { manual: true, direccion: (await pedir('enlace')).direccion }; }),
   desconectar: () => hacer(async () => { await pedir('desconectar'); st.confirma = ''; }),
   actualizar: () => hacer(async () => { if ((await pedir('actualizar', { lectura: aca() })).reciente) st.aviso = 'Se actualizó recién. Probá en 2 minutos.'; }),
   invitar: () => hacer(async () => { const l = aca(), titulo = st.datos.lecturas.find((x) => x.id === l)?.titulo; st.invitacion = { para: l, url: url((await pedir('invitar', { lectura: l })).codigo), texto: `Sumate a leer “${titulo}” en Bookclub` }; }),
@@ -167,6 +173,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) retur
 addEventListener('online', () => { mirado = 0; mirar(); });
 
 const invitado = location.hash.startsWith('#i=');
+if (!invitado && st.datos && pendiente()) ir('conectar');
 cambioRuta();
 if (!invitado) mirar();
 // Al llegar una versión nueva recarga, salvo que esté escribiendo o conectando.

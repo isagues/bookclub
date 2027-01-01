@@ -29,7 +29,7 @@ test('sin cuenta no se ve nada', async () => {
 test('conecta con el código: espera, pide solo la llave y guarda cifrado', async () => {
   const n = celu(); await n('entrar', { clave: CLAVE, nombre: 'Nacho' }); amazon.proxima = 'N'; amazon.confirmado = false;
   assert.equal((await n('conectar')).codigo, 'ABC12'); assert.equal((await n('esperando')).espera, true, 'un 401 es que todavía no lo confirmó');
-  assert.equal((await n('esperando')).espera, true); amazon.confirmado = true; assert.equal((await n('esperando')).listo, true);
+  assert.equal((await n('esperando')).espera, true); amazon.confirmado = true; assert.equal((await n('esperando')).listo, true); assert.equal((await n('esperando')).listo, true, 'si la respuesta se perdió, preguntar de nuevo no da error');
   assert.equal((await n('inicio')).estado.yo.conectado, true);
   const t = JSON.stringify(env.DB.todo('secretos')); for (const x of ['PRIVA', 'REFRESCO', 'ABC12']) assert.ok(!t.includes(x), x);
 });
