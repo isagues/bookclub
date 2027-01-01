@@ -16,7 +16,7 @@ No es una API oficial: puede dejar de andar. Bookclub se registra como un Kindle
 
 ## Publicar
 
-1. Cloudflare, **Workers y Pages**, crear una aplicación desde este repo, con `npx wrangler deploy` y sin comando de compilación. La base se crea sola.
+1. Cloudflare, **Workers y Pages**, crear una aplicación desde este repo, con `npx wrangler deploy` y sin comando de compilación. La base es `bookclub-db`: en otra cuenta hay que crearla y cambiar su id en `wrangler.jsonc`.
 2. En el Worker, **Variables y secretos**, agregar el secreto `CLAVE`, de 20 caracteres o más. Crea la cuenta de quien administra y cifra las conexiones. Si cambia, todos tienen que volver a conectar su Kindle.
 3. Abrir la app, **Administro Bookclub**, y entrar con esa clave.
 
