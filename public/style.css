@@ -35,12 +35,13 @@ h2{font-size:23px;line-height:1.12;font-weight:800;font-stretch:88%;overflow-wra
 .link{min-height:44px;border:0;background:none;padding:0;font-weight:600;text-decoration:underline;text-underline-offset:4px;text-align:left}
 .foot{margin-top:auto;padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .block{border-top:2px dashed var(--line);margin-top:18px;padding-top:16px}.block p{margin-top:6px}main>.error+.block{border-top:0;margin-top:0}
-.person{align-items:center;border-bottom:1px solid var(--line)}
+.users{margin-top:22px}.user{border-top:2px dashed var(--line);padding:14px 0 6px}.user .pick{margin:4px 0 10px}.pick .line{width:100%;margin-top:12px}.acts{display:flex;justify-content:space-between;gap:12px}.acts .link{font-size:15px}
+.tag,.dot{background:var(--yel);border-radius:12px;font-size:13px;font-weight:700;padding:3px 9px}nav .dot{margin-left:6px;color:var(--ink);padding:1px 7px}
 .area{font-size:15px;color:var(--mut);margin-top:26px}
 .pick{margin-top:18px;padding:12px 14px;border-radius:12px;background:var(--soft)}.pick p{margin:0}.url{font-weight:600;overflow-wrap:anywhere;user-select:all;padding-top:6px}
 .code{font-size:46px;line-height:1.1;font-weight:900;font-stretch:80%;letter-spacing:.08em;text-align:center;padding:14px 8px;border-radius:14px;background:var(--soft);overflow-wrap:anywhere;user-select:all}.block .code{font-size:32px;margin-top:12px}
 .field{display:flex;flex-direction:column;gap:6px}label{font-size:15px;font-weight:600;color:var(--mut)}
-input,textarea{width:100%;border:2px solid var(--ink);border-radius:12px;background:#fff;padding:0 14px;height:50px;font-size:17px;font-weight:600}textarea{height:auto;padding:12px 14px;font-size:16px;font-weight:400;resize:vertical}
+input,textarea,select{width:100%;border:2px solid var(--ink);border-radius:12px;background:#fff;padding:0 14px;height:50px;font-size:17px;font-weight:600}textarea{height:auto;padding:12px 14px;font-size:16px;font-weight:400;resize:vertical}
 nav{position:sticky;bottom:0;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav a{flex:1;height:60px;border-top:4px solid transparent;display:flex;align-items:center;justify-content:center;color:var(--mut);font-weight:500;text-decoration:none}nav [aria-current]{border-color:var(--ink);color:var(--ink);font-weight:800}
 @media(max-width:359px){main,header{padding-left:16px;padding-right:16px}h1,.verdict h2{font-size:34px}}

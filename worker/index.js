@@ -23,7 +23,15 @@ const TABLAS = [
   'CREATE TABLE IF NOT EXISTS fichas (persona TEXT NOT NULL, doc TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (persona, doc))',
 ];
 let lista;
-const armar = (db) => (lista ??= db.batch(TABLAS.map((q) => db.prepare(q))).catch((e) => { lista = undefined; throw e; }));
+// Columnas que se sumaron después. entro: primera vez; visto: última; miro: cuándo miró Usuarios; rescate: link hecho por quien administra.
+async function preparar(db) {
+  await db.batch(TABLAS.map((q) => db.prepare(q)));
+  const hay = new Set((await db.prepare('PRAGMA table_info(personas)').all()).results.map((c) => c.name));
+  if (hay.has('rescate')) return;
+  for (const c of ['entro', 'visto', 'miro', 'rescate']) if (!hay.has(c)) await db.prepare(`ALTER TABLE personas ADD COLUMN ${c} INTEGER`).run();
+  await db.prepare('UPDATE personas SET entro = creada WHERE entro IS NULL AND id IN (SELECT persona FROM sesiones)').run();
+}
+const armar = (db) => (lista ??= preparar(db).catch((e) => { lista = undefined; throw e; }));
 
 const uno = (env, q, ...a) => env.DB.prepare(q).bind(...a).first();
 const todos = async (env, q, ...a) => (await env.DB.prepare(q).bind(...a).all()).results;
@@ -40,6 +48,7 @@ async function abrirSesion(env, persona) {
   const s = azar();
   await hacer(env, 'DELETE FROM sesiones WHERE vence < ?', Date.now());
   await hacer(env, 'INSERT INTO sesiones (huella, persona, vence) VALUES (?, ?, ?)', await huella(s), persona, Date.now() + 365 * DIA);
+  await hacer(env, 'UPDATE personas SET entro = COALESCE(entro, ?), visto = ? WHERE id = ?', Date.now(), Date.now(), persona);
   return json({ ok: true }, 200, { 'set-cookie': `sesion=${s}; Path=/; Max-Age=${365 * 86400}; HttpOnly; Secure; SameSite=Strict` });
 }
 async function quien(env, pedido) {
@@ -75,7 +84,7 @@ const publicas = {
     }
     const c = await buscarCodigo(env, d.codigo);
     if (!c || c.tipo === 'traer') throw new Falla('codigo', 404);
-    if (c.tipo === 'celu') { await hacer(env, 'DELETE FROM codigos WHERE huella = ?', c.huella); return abrirSesion(env, c.persona); }
+    if (c.tipo === 'celu' || c.tipo === 'link') { await hacer(env, 'DELETE FROM codigos WHERE huella = ?', c.huella); return abrirSesion(env, c.persona); }
     if (!c.cuentas) throw new Falla('sin-cuenta', 403);
     const nombre = nombreDe(d.nombre), b = await hacer(env, 'DELETE FROM codigos WHERE huella = ?', c.huella);
     if (!b.meta.changes) throw new Falla('codigo', 404); // alguien la usó recién
@@ -119,7 +128,8 @@ async function estado(env, yo) {
     l.cuando = Math.max(l.cuando, f.cuando);
     l.miembros.push({ id: f.persona, nombre: f.nombre, pct: a.pct ?? null, capitulo: a.capitulo ?? '', fecha: a.fecha ?? null, falla: !!a.falla, elegido: !!f.elegido, conectado: !!f.conectado, pausa: !!f.pausa });
   }
-  return { yo: { id: yo.id, nombre: yo.nombre, admin: !!yo.admin, conectado: !!await uno(env, 'SELECT 1 FROM secretos WHERE k = ?', 'amazon:' + yo.id) }, lecturas: [...ls.values()] };
+  const nuevos = yo.admin ? (await uno(env, 'SELECT COUNT(*) AS n FROM personas WHERE id != ? AND entro > ?', yo.id, yo.miro ?? 0)).n : 0;
+  return { nuevos, yo: { id: yo.id, nombre: yo.nombre, admin: !!yo.admin, rescate: yo.rescate ?? null, conectado: !!await uno(env, 'SELECT 1 FROM secretos WHERE k = ?', 'amazon:' + yo.id) }, lecturas: [...ls.values()] };
 }
 
 // Por dónde va alguien en su copia. Si falla, queda lo último que se supo.
@@ -192,8 +202,14 @@ async function desconectar(env, persona) {
 }
 const pedirCredencial = async (env, yo) => { const c = await credencial(env, yo.id); if (!c) throw new Falla('conectar', 409); return c; };
 
+const soloAdmin = (yo) => { if (!yo.admin) throw new Falla('permiso', 403); };
+async function linkPersonal(env, persona) {
+  await hacer(env, "DELETE FROM codigos WHERE persona = ? AND tipo = 'link'", persona);
+  return nuevoCodigo(env, 'link', persona, null, false, 14 * DIA);
+}
+
 const acciones = {
-  inicio: async () => {},
+  async inicio(env, yo) { if (Date.now() - (yo.visto ?? 0) > HORA) await hacer(env, 'UPDATE personas SET visto = ? WHERE id = ?', Date.now(), yo.id); },
   async unirse(env, yo, d) {
     const c = await buscarCodigo(env, d.codigo);
     if (!c || c.tipo !== 'invita' || !c.lectura) throw new Falla('codigo', 404);
@@ -255,8 +271,8 @@ const acciones = {
   },
   // Solo quien administra puede invitar gente nueva. Los demás comparten con quienes ya tienen cuenta.
   async invitar(env, yo, d) {
-    if (d.lectura) await esMiembro(env, yo, d.lectura); else if (!yo.admin) throw new Falla('permiso', 403);
-    return { codigo: await nuevoCodigo(env, 'invita', yo.id, d.lectura ?? null, yo.admin, 7 * DIA) };
+    await esMiembro(env, yo, d.lectura);
+    return { codigo: await nuevoCodigo(env, 'invita', yo.id, d.lectura, yo.admin, 7 * DIA) };
   },
   async celu(env, yo) { return { codigo: await nuevoCodigo(env, 'celu', yo.id, null, false, 15 * MIN) }; },
   async pausar(env, yo, d) {
@@ -266,7 +282,33 @@ const acciones = {
   },
   async salir(env, yo, d) { await esMiembro(env, yo, d.lectura); await salir(env, d.lectura, yo.id); },
   async borrar(env, yo, d) { if ((await esMiembro(env, yo, d.lectura)).creador !== yo.id) throw new Falla('permiso', 403); await borrarLectura(env, d.lectura); },
-  async personas(env, yo) { if (!yo.admin) throw new Falla('permiso', 403); return { personas: await todos(env, 'SELECT id, nombre FROM personas WHERE id != ? ORDER BY creada', yo.id) }; },
+  // ---- usuarios: solo quien administra ----
+  // De cada uno se ve cuántas lecturas tiene, no cuáles.
+  async usuarios(env, yo) {
+    soloAdmin(yo);
+    const usuarios = await todos(env, `SELECT p.id, p.nombre, p.creada, p.entro, p.visto, s.k IS NOT NULL AS conectado, (SELECT COUNT(*) FROM miembros m WHERE m.persona = p.id) AS lecturas,
+      (SELECT MAX(c.vence) FROM codigos c WHERE c.persona = p.id AND c.tipo = 'link' AND c.vence > ?) AS link
+      FROM personas p LEFT JOIN secretos s ON s.k = 'amazon:' || p.id WHERE p.id != ? ORDER BY COALESCE(p.entro, p.creada) DESC`, Date.now(), yo.id);
+    await hacer(env, 'UPDATE personas SET miro = ? WHERE id = ?', Date.now(), yo.id);
+    return { usuarios: usuarios.map((u) => ({ ...u, conectado: !!u.conectado, nuevo: u.entro > (yo.miro ?? 0) })) };
+  },
+  async agregar(env, yo, d) {
+    soloAdmin(yo);
+    const nombre = nombreDe(d.nombre);
+    if ((await todos(env, 'SELECT nombre FROM personas')).some((p) => p.nombre.toLowerCase() === nombre.toLowerCase())) throw new Falla('repetido');
+    if (d.lectura) await esMiembro(env, yo, d.lectura);
+    const id = await crearPersona(env, nombre, false);
+    if (d.lectura) await sumar(env, d.lectura, id);
+    return { persona: id, codigo: await linkPersonal(env, id) };
+  },
+  // Para reenviar: el link anterior deja de servir. Si la persona ya entró, es para recuperar su cuenta y ella lo ve en Mi cuenta.
+  async link(env, yo, d) {
+    soloAdmin(yo);
+    const p = await uno(env, 'SELECT id, entro FROM personas WHERE id = ?', String(d.persona ?? ''));
+    if (!p) throw new Falla('persona', 404);
+    if (p.entro) await hacer(env, 'UPDATE personas SET rescate = ? WHERE id = ?', Date.now(), p.id);
+    return { persona: p.id, codigo: await linkPersonal(env, p.id) };
+  },
   // Cada uno puede borrar su cuenta, y quien administra la de cualquiera.
   async 'borrar-cuenta'(env, yo, d) {
     const id = String(d.persona ?? yo.id);
@@ -306,7 +348,7 @@ async function atender(pedido, env) {
   if (!yo) throw new Falla('entrar', 401);
   if (!Object.hasOwn(acciones, ruta)) throw new Falla('pedido', 404);
   const r = (await acciones[ruta](env, yo, d, pedido)) ?? {};
-  return json(r.borrada || ruta === 'libros' || ruta === 'personas' ? r : { ...r, estado: await estado(env, yo) });
+  return json(r.borrada || ruta === 'libros' || ruta === 'usuarios' ? r : { ...r, estado: await estado(env, yo) });
 }
 
 export default {

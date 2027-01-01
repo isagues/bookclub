@@ -4,12 +4,12 @@ import * as V from './vistas.js';
 const app = document.getElementById('app'), GUARDADO = 'bookclub.estado';
 const leer = () => { try { return JSON.parse(localStorage.getItem(GUARDADO)); } catch { return null; } };
 const LIMPIO = { aviso: '', opciones: false, confirma: '', invitacion: null, celu: '', conexion: null, filtro: '' };
-const st = { ...LIMPIO, datos: leer(), sesion: true, ocupado: false, sinRed: false, duenio: false, nombre: '', direccion: '', invita: null, codigo: '', libros: null, personas: null, sinTapa: new Set() };
+const st = { ...LIMPIO, datos: leer(), sesion: true, ocupado: false, sinRed: false, duenio: false, nombre: '', direccion: '', invita: null, codigo: '', libros: null, usuarios: null, sinTapa: new Set() };
 
 const AVISOS = {
   'sin-clave': 'Falta cargar el secreto CLAVE en Cloudflare, de 20 caracteres o más.', clave: 'Esa clave no es correcta.', codigo: 'Ese código no existe, ya se usó o venció.', nombre: 'Escribí tu nombre.',
   'sin-cuenta': 'Esa invitación es para quienes ya tienen cuenta.', vencido: 'Ese ingreso venció. Empezá de nuevo.', direccion: 'Esa dirección no trae el código de Amazon. Copiala completa.',
-  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', red: 'No hay conexión. Probá de nuevo.', servidor: 'El servidor no está respondiendo bien. Puede ser la publicación en Cloudflare.',
+  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', repetido: 'Ya hay alguien con ese nombre. Reenviale su link o usá otro nombre.', persona: 'Esa persona ya no está.', red: 'No hay conexión. Probá de nuevo.', servidor: 'El servidor no está respondiendo bien. Puede ser la publicación en Cloudflare.',
 };
 const falla = (e) => AVISOS[e.error] || (e.error === 'amazon' ? `Amazon no respondió bien (${[e.paso, e.estado, e.detalle].filter(Boolean).join(', ')}).` : `Algo falló (${e.detalle || e.error || 'sin detalle'}).`);
 
@@ -22,7 +22,7 @@ async function pedir(accion, datos = {}) {
   if (j.estado) { st.datos = j.estado; st.sesion = true; try { localStorage.setItem(GUARDADO, JSON.stringify(j.estado)); } catch { /* la próxima tarda un poco más */ } }
   return j;
 }
-function olvidar() { Object.assign(st, LIMPIO, { datos: null, sesion: false, libros: null, personas: null }); try { localStorage.removeItem(GUARDADO); } catch { /* nada */ } }
+function olvidar() { Object.assign(st, LIMPIO, { datos: null, sesion: false, libros: null, usuarios: null }); try { localStorage.removeItem(GUARDADO); } catch { /* nada */ } }
 async function hacer(f) {
   if (st.ocupado) return;
   Object.assign(st, { ocupado: true, aviso: '' }); dibujar();
@@ -40,13 +40,14 @@ function html() {
   if (r === 'conectar') return V.conectar(st);
   if (r === 'l') return V.lectura(st, id);
   if (r === 'nueva' || r === 'copia') return V.elegir(st, id);
+  if (r === 'usuarios' && st.datos.yo.admin) return V.usuarios(st);
   return r === 'cuenta' ? V.cuenta(st) : V.lecturas(st);
 }
 let ultimo = '';
 function dibujar() {
   const h = html();
   if (h === ultimo) return;
-  const f = document.activeElement?.id, v = Object.fromEntries([...app.querySelectorAll('input,textarea')].map((x) => [x.id, x.value]));
+  const f = document.activeElement?.id, v = Object.fromEntries([...app.querySelectorAll('input,textarea,select')].map((x) => [x.id, x.value]));
   app.innerHTML = ultimo = h;
   for (const [k, x] of Object.entries(v)) { const e = document.getElementById(k); if (e) e.value = x; } // lo que estaba a medio escribir
   if (f) document.getElementById(f)?.focus({ preventScroll: true });
@@ -60,8 +61,10 @@ function cambioRuta() {
   dibujar(); scrollTo(0, 0);
   if (!st.datos) return;
   if (r === 'nueva' || r === 'copia') { st.libros = null; dibujar(); hacer(async () => { st.libros = (await pedir('libros')).libros; }); }
-  if (r === 'cuenta' && st.datos.yo.admin) pedir('personas').then((x) => { st.personas = x.personas; dibujar(); }, () => {});
+  if (r === 'usuarios' && st.datos.yo.admin) traerUsuarios().then(dibujar, (e) => { st.aviso = falla(e); dibujar(); });
 }
+// Los marca como vistos, así que el número de la pestaña se va.
+async function traerUsuarios() { st.usuarios = (await pedir('usuarios')).usuarios; if (st.datos) st.datos.nuevos = 0; }
 async function abrirInvitacion() {
   await hacer(async () => {
     const i = await pedir('codigo', { codigo: st.codigo });
@@ -95,6 +98,9 @@ function esperarPase() {
 }
 function listo() { st.conexion = null; const ls = st.datos.lecturas; ir(ls.length === 1 ? 'l/' + ls[0].id : ''); }
 
+async function linkDe(r) { await traerUsuarios(); const u = st.usuarios.find((x) => x.id === r.persona); st.invitacion = { para: r.persona, url: url(r.codigo), texto: `${u?.nombre}, este es tu link para entrar a Bookclub` }; }
+// Firefox en Android necesita el link adentro del texto: con `url` no avisa que terminó y no deja compartir de nuevo. Visto en Dividimos.
+const paraCompartir = (t) => (/Firefox\//.test(navigator.userAgent) && !/Windows|Macintosh/.test(navigator.userAgent) ? { title: t.title, text: `${t.text}\n${t.url}` } : t);
 const aca = () => ruta()[1];
 const url = (c) => `${location.origin}/#i=${c}`;
 const ACCIONES = {
@@ -106,8 +112,9 @@ const ACCIONES = {
   manual: () => hacer(async () => { st.conexion = { manual: true, direccion: (await pedir('enlace')).direccion }; }),
   desconectar: () => hacer(async () => { await pedir('desconectar'); st.confirma = ''; }),
   actualizar: () => hacer(async () => { if ((await pedir('actualizar', { lectura: aca() })).reciente) st.aviso = 'Se actualizó recién. Probá en 2 minutos.'; }),
-  invitar: () => hacer(async () => { const l = ruta()[0] === 'l' ? aca() : null; st.invitacion = { lectura: l, url: url((await pedir('invitar', l ? { lectura: l } : {})).codigo) }; }),
-  compartir: async () => { const t = { title: 'Bookclub', text: 'Sumate a mi lectura en Bookclub', url: st.invitacion.url }; try { if (navigator.share) await navigator.share(t); else { await navigator.clipboard.writeText(t.url); st.aviso = 'Link copiado.'; } } catch (e) { if (e.name !== 'AbortError') st.aviso = 'No pude compartirlo. Copiá el link a mano.'; } dibujar(); },
+  invitar: () => hacer(async () => { const l = aca(), titulo = st.datos.lecturas.find((x) => x.id === l)?.titulo; st.invitacion = { para: l, url: url((await pedir('invitar', { lectura: l })).codigo), texto: `Sumate a leer “${titulo}” en Bookclub` }; }),
+  link: (d) => hacer(async () => { await linkDe(await pedir('link', { persona: d.id })); }),
+  compartir: async () => { const t = { title: 'Bookclub', text: st.invitacion.texto, url: st.invitacion.url }; try { if (navigator.share) await navigator.share(paraCompartir(t)); else { await navigator.clipboard.writeText(t.url); st.aviso = 'Link copiado.'; } } catch (e) { if (e.name !== 'AbortError') st.aviso = 'No pude compartirlo. Copiá el link a mano.'; } dibujar(); },
   opciones: () => { st.opciones = !st.opciones; st.confirma = ''; dibujar(); },
   preguntar: (d) => { st.confirma = d.v; dibujar(); },
   pausar: (d) => hacer(() => pedir('pausar', { lectura: aca(), persona: d.id, pausa: !!d.v })),
@@ -115,7 +122,7 @@ const ACCIONES = {
   borrar: () => hacer(async () => { await pedir('borrar', { lectura: aca() }); ir(''); }),
   elegir: (d) => hacer(async () => { const l = aca(), r = await pedir(l ? 'copia' : 'crear', { lectura: l, doc: d.id }); location.replace('#/l/' + (l ?? r.lectura)); }),
   celu: () => hacer(async () => { st.celu = (await pedir('celu')).codigo; }),
-  quitar: (d) => hacer(async () => { await pedir('borrar-cuenta', { persona: d.id }); st.confirma = ''; st.personas = (await pedir('personas')).personas; await pedir('inicio'); }),
+  quitar: (d) => hacer(async () => { await pedir('borrar-cuenta', { persona: d.id }); st.confirma = ''; await pedir('inicio'); await traerUsuarios(); }),
   cerrar: () => hacer(async () => { await pedir('cerrar'); olvidar(); ir(''); }),
   borrarme: () => hacer(async () => { await pedir('borrar-cuenta'); olvidar(); ir(''); }),
 };
@@ -124,6 +131,7 @@ const FORMS = {
   duenio: () => { st.nombre = valor('nombre'); const clave = document.getElementById('clave').value; return hacer(async () => { await pedir('entrar', { clave, nombre: st.nombre }); await entro(); }); },
   buscar: () => { st.codigo = valor('codigo'); return hacer(async () => { st.invita = await pedir('codigo', { codigo: st.codigo }); }); },
   codigo: () => { st.nombre = valor('nombre'); return hacer(async () => { await pedir('entrar', { codigo: st.codigo, nombre: st.nombre }); await entro(); }); },
+  agregar: () => { const nombre = valor('nuevo'), lectura = document.getElementById('sumar')?.value || undefined; return hacer(async () => { const r = await pedir('agregar', { nombre, lectura }); document.getElementById('nuevo').value = ''; await linkDe(r); }); },
   direccion: () => { st.direccion = valor('direccion'); return hacer(async () => { await pedir('terminar', { direccion: st.direccion }); st.direccion = ''; listo(); }); },
 };
 app.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACCIONES[b.dataset.act](b.dataset); });

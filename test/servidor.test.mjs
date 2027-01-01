@@ -19,7 +19,7 @@ const ver = async (c) => (await c('inicio')).estado.lecturas[0];
 
 test('sin cuenta no se ve nada', async () => {
   const x = celu();
-  for (const a of ['inicio', 'libros', 'crear', 'invitar', 'personas', 'borrar-cuenta', 'celu', 'noexiste']) assert.equal((await x(a)).s, 401, a);
+  for (const a of ['inicio', 'libros', 'crear', 'invitar', 'usuarios', 'agregar', 'link', 'borrar-cuenta', 'celu', 'noexiste']) assert.equal((await x(a)).s, 401, a);
   assert.equal((await x('entrar', { clave: 'mala', nombre: 'X' })).s, 401); assert.equal((await x('entrar', { codigo: 'AAAAAAAAAA', nombre: 'X' })).s, 404);
   assert.equal((await x('entrar', { clave: CLAVE, nombre: ' ' })).error, 'nombre');
   assert.equal((await x('inicio', {}, { origin: 'https://otro.test' })).error, 'pedido');
@@ -61,8 +61,8 @@ test('si el título no coincide, elige su copia; y cada uno ve solo sus lecturas
 });
 test('quien no administra invita solo a gente con cuenta', async () => {
   const [n, id] = await conLectura(), g = await invitada(n, id, 'Guada', 'G'), x = celu(), { codigo } = await g('invitar', { lectura: id });
-  assert.equal((await x('entrar', { codigo, nombre: 'X' })).error, 'sin-cuenta'); assert.equal((await g('invitar')).s, 403); assert.equal((await g('personas')).s, 403); assert.equal((await g('borrar-cuenta', { persona: (await n('inicio')).estado.yo.id })).s, 403);
-  const m = celu(); await m('entrar', { codigo: (await n('invitar')).codigo, nombre: 'Mati' }); assert.equal((await m('inicio')).estado.lecturas.length, 0);
+  assert.equal((await x('entrar', { codigo, nombre: 'X' })).error, 'sin-cuenta'); assert.equal((await g('invitar')).s, 404); for (const a of ['usuarios', 'agregar', 'link']) assert.equal((await g(a, { nombre: 'Z', persona: 'x' })).s, 403, a); assert.equal((await g('borrar-cuenta', { persona: (await n('inicio')).estado.yo.id })).s, 403);
+  const m = celu(); await m('entrar', { codigo: (await n('agregar', { nombre: 'Mati' })).codigo }); assert.equal((await m('inicio')).estado.lecturas.length, 0);
   assert.equal((await m('unirse', { codigo })).lectura, id); assert.equal((await ver(n)).miembros.length, 3);
 });
 test('actualiza a pedido con límite, y solo cada 8 horas a quien no terminó', async () => {
@@ -91,9 +91,25 @@ test('entra en otro celu con un código de una vez, y cierra sesión', async () 
 
 test('trae la conexión de habit con un código de una vez', async () => {
   const n = await admin(), g = celu(), h = celu(), llave = (await import('node:crypto')).generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' });
-  await g('entrar', { codigo: (await n('invitar')).codigo, nombre: 'Guada' }); const { codigo } = await g('traer');
+  await g('entrar', { codigo: (await n('agregar', { nombre: 'Guada' })).codigo }); const { codigo } = await g('traer');
   assert.equal((await celu()('entrar', { codigo, nombre: 'X' })).s, 404, 'no sirve para entrar'); assert.equal((await h('codigo', { codigo })).s, 404);
   assert.notEqual((await h('recibir', { codigo, adp: 'G', llave })).s, 200, 'una llave que no anda no se guarda'); assert.equal((await g('inicio')).estado.yo.conectado, false);
   assert.equal((await h('recibir', { codigo, adp: 'G', llave: PEM })).listo, true); assert.equal((await g('inicio')).estado.yo.conectado, true);
   assert.equal((await h('recibir', { codigo, adp: 'G', llave: PEM })).s, 404); assert.equal((await h('recibir', { codigo: 'AAAAAAAAAA', adp: 'G', llave: PEM })).s, 404);
+});
+
+test('links personales: agregar, reenviar y recuperar', async () => {
+  const [n, id] = await conLectura(), a = await n('agregar', { nombre: 'Guada', lectura: id }), g = celu();
+  assert.equal(a.estado.lecturas[0].miembros.length, 2); assert.equal((await n('agregar', { nombre: 'guada' })).error, 'repetido');
+  let [u] = (await n('usuarios')).usuarios; assert.equal(u.entro, null); assert.ok(u.link > Date.now() + 13 * 864e5);
+  const b = await n('link', { persona: a.persona }); assert.equal((await g('entrar', { codigo: a.codigo })).s, 404, 'el anterior deja de servir');
+  assert.deepEqual([(await g('codigo', { codigo: b.codigo })).tipo, (await g('codigo', { codigo: b.codigo })).de], ['link', 'Guada']);
+  salto = 1000; await g('entrar', { codigo: b.codigo }); assert.equal((await g('inicio')).estado.yo.nombre, 'Guada'); assert.equal((await celu()('entrar', { codigo: b.codigo })).s, 404);
+  salto = 2000; assert.equal((await n('inicio')).estado.nuevos, 1); [u] = (await n('usuarios')).usuarios; assert.ok(u.nuevo && u.lecturas === 1 && !u.link); assert.equal((await n('inicio')).estado.nuevos, 0); assert.equal((await n('usuarios')).usuarios[0].nuevo, false);
+  assert.equal((await g('inicio')).estado.yo.rescate, null); const c = celu(); await c('entrar', { codigo: (await n('link', { persona: u.id })).codigo }); assert.equal((await c('inicio')).estado.yo.id, u.id); assert.ok((await g('inicio')).estado.yo.rescate, 'la persona ve que se creó');
+  assert.equal((await g('inicio')).estado.nuevos, 0); assert.ok(!JSON.stringify((await n('usuarios')).usuarios).includes('Project'), 'no muestra qué lee cada uno');
+});
+test('una base de antes se actualiza sin perder a nadie', async () => {
+  env.DB.correr("CREATE TABLE personas (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0, creada INTEGER NOT NULL); INSERT INTO personas VALUES ('A', 'Nacho', 1, 5); CREATE TABLE sesiones (huella TEXT PRIMARY KEY, persona TEXT NOT NULL, vence INTEGER NOT NULL); INSERT INTO sesiones VALUES ('h', 'A', 9999999999999)");
+  const n = celu(); await n('entrar', { clave: CLAVE }); assert.equal((await n('inicio')).estado.yo.id, 'A'); assert.equal(env.DB.todo('personas')[0].entro, 5);
 });

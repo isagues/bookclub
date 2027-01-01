@@ -9,7 +9,7 @@ const cta = (st, t) => `<button class="cta"${st.ocupado ? ' disabled' : ''}>${st
 const ATRAS = '<a class="back" href="#/" aria-label="Volver"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>';
 
 function pagina(st, { titulo, sub = '', tapa = '', atras = false, tab = '' }, cuerpo) {
-  const nav = tab ? `<nav aria-label="Secciones">${[['', 'Lecturas'], ['cuenta', 'Mi cuenta']].map(([r, t]) => `<a href="#/${r}"${r === tab || (tab === 'lecturas' && !r) ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>` : '';
+  const nav = tab ? `<nav aria-label="Secciones">${[['', 'Lecturas'], ...(st.datos.yo.admin ? [['usuarios', `Usuarios${st.datos.nuevos ? ` <span class="dot" aria-label="${st.datos.nuevos} nuevos">${st.datos.nuevos}</span>` : ''}`]] : []), ['cuenta', 'Mi cuenta']].map(([r, t]) => `<a href="#/${r}"${r === tab || (tab === 'lecturas' && !r) ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>` : '';
   const arriba = atras || st.sinRed ? `<div class="top">${atras ? ATRAS : '<span></span>'}${st.sinRed ? '<span>Sin conexión</span>' : ''}</div>` : '';
   return `<div class="screen"><header class="${tapa ? 'covered' : ''}">${arriba}${tapa}<div><h1>${esc(titulo)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div></header><main><p class="error" role="status">${esc(st.aviso)}</p>${cuerpo}</main>${nav}</div>`;
 }
@@ -19,7 +19,7 @@ const portada = (st, l, cls) => (l.portada && !st.sinTapa.has(l.id) ? `<img clas
 export function entrar(st) {
   if (st.duenio) return pagina(st, { titulo: 'Bookclub' }, `<form data-form="duenio">${campo('clave', 'Clave de Cloudflare', '', 'type="password" autocomplete="current-password" required')}${campo('nombre', 'Tu nombre (la primera vez)', st.nombre, 'maxlength="30" autocomplete="given-name"')}${cta(st, 'Entrar')}</form><div class="foot">${enlace('duenio', 'Tengo un código')}</div>`);
   const i = st.invita;
-  if (i && i.tipo === 'celu') return pagina(st, { titulo: `Hola, ${i.de}` }, `<form data-form="codigo"><p>Vas a entrar con tu cuenta en este celu.</p>${cta(st, 'Entrar')}</form>`);
+  if (i && i.tipo !== 'invita') return pagina(st, { titulo: `Hola, ${i.de}` }, `<form data-form="codigo"><p>Este link es tuyo: abre tu cuenta en este celu. Sirve una sola vez.</p>${cta(st, 'Entrar')}</form>`);
   if (i && !i.cuentas) return pagina(st, { titulo: i.titulo || 'Bookclub', sub: `${i.de} te invitó` }, `<p>Para sumarte necesitás una cuenta. Si ya tenés, entrá con tu código y abrí la invitación de nuevo.</p><p>Si no, pedísela a quien administra Bookclub.</p><div class="foot">${enlace('olvidar', 'Tengo un código')}</div>`);
   if (i) return pagina(st, { titulo: i.titulo || 'Bookclub', sub: i.titulo ? `${i.de} te invitó a leerlo juntos` : `${i.de} te invitó` }, `<form data-form="codigo">${campo('nombre', '¿Cómo te llamás?', st.nombre, 'required maxlength="30" autocomplete="given-name"')}${cta(st, 'Sumarme')}</form>`);
   return pagina(st, { titulo: 'Bookclub', sub: 'Por dónde va cada uno en el libro que leen juntos.' }, `<form data-form="buscar">${campo('codigo', 'Tu código', '', 'required autocomplete="off" autocapitalize="characters" spellcheck="false"')}${cta(st, 'Seguir')}</form><div class="foot">${enlace('duenio', 'Administro Bookclub')}</div>`);
@@ -41,6 +41,8 @@ export function conectar(st) {
   } else cuerpo = `${IMPLICA}<button type="button" class="cta" data-act="codigo"${st.ocupado ? ' disabled' : ''}>${st.ocupado ? 'Un momento…' : 'Conectar'}</button><div class="foot">${enlace('manual', 'Conectar de otra forma')}${enlace('traer', 'Traer de Hábitos')}</div>`;
   return pagina(st, { titulo: 'Conectá tu Kindle', tab: 'cuenta' }, cuerpo);
 }
+
+const panel = (st, para, texto) => (st.invitacion?.para === para ? `<div class="pick"><p>${texto}</p><p class="url">${esc(st.invitacion.url)}</p><button type="button" class="line" data-act="compartir">Compartir</button></div>` : '');
 
 // ---- lecturas ----
 function veredicto(l, yo) {
@@ -77,7 +79,7 @@ export function lectura(st, id) {
   const l = st.datos.lecturas.find((x) => x.id === id), { yo } = st.datos;
   if (!l) return pagina(st, { titulo: 'Lecturas', tab: 'lecturas' }, '<p>Esa lectura ya no está.</p><div class="stack"><a class="line ext" href="#/">Ver mis lecturas</a></div>');
   const m = l.miembros.find((x) => x.id === yo.id), [dice, detalle] = veredicto(l, yo), otros = l.miembros.filter((x) => x !== m).sort((a, b) => a.pausa - b.pausa || (b.pct ?? -1) - (a.pct ?? -1));
-  const inv = st.invitacion?.lectura === id ? `<div class="pick"><p>Mandale este link. Sirve una semana${yo.admin ? ' y para una sola cuenta nueva' : ''}.</p><p class="url">${esc(st.invitacion.url)}</p>${enlace('compartir', 'Compartir')}</div>` : '';
+  const inv = panel(st, id, `Mandale este link. Sirve una semana${yo.admin ? ' y para una sola cuenta nueva' : ', para quienes ya tienen cuenta'}.`);
   const puede = (x) => x === m || l.mia;
   const ops = st.opciones ? `<div class="stack">${l.miembros.filter(puede).map((x) => boton(st, 'pausar', x.pausa ? `${x === m ? 'Volver a leer' : `Esperar de nuevo a ${esc(x.nombre)}`}` : x === m ? 'Poner en pausa: que no me esperen' : `No esperar a ${esc(x.nombre)}`, ` data-id="${x.id}" data-v="${x.pausa ? '' : 1}"`)).join('')}
       <a class="line ext" href="#/copia/${l.id}">Cambiar mi copia</a>${st.confirma ? `<p>${l.mia && st.confirma === 'borrar' ? 'Se borra para todos.' : 'Vas a dejar de ver esta lectura.'}</p>${boton(st, st.confirma, 'Sí, seguro')}` : `${boton(st, 'preguntar', 'Salir de la lectura', ' data-v="salir"')}${l.mia && otros.length ? boton(st, 'preguntar', 'Borrar la lectura', ' data-v="borrar"') : ''}`}</div>` : '';
@@ -97,9 +99,21 @@ export const filas = (st, ls) => ls.slice(0, 60).map((l) => `<button type="butto
 
 export function cuenta(st) {
   const { yo } = st.datos, seguro = (que, t, aviso) => (st.confirma === que ? `<p>${aviso}</p>${boton(st, que, 'Sí, seguro')}` : boton(st, 'preguntar', t, ` data-v="${que}"`));
-  const link = (k, texto) => (st.invitacion?.lectura === k ? `<div class="pick"><p>${texto}</p><p class="url">${esc(st.invitacion.url)}</p>${enlace('compartir', 'Compartir')}</div>` : '');
   return pagina(st, { titulo: yo.nombre, tab: 'cuenta' }, `<div class="block"><h2>Mi Kindle</h2>${yo.conectado ? `<p>Conectado.</p><div class="stack">${seguro('desconectar', 'Desconectar', 'Se borra la conexión. Después quitá “Bookclub” de los dispositivos en tu cuenta de Amazon.')}</div>` : '<div class="stack"><a class="line ext" href="#/conectar">Conectar</a></div>'}</div>
     <div class="block"><h2>Entrar en otro celu</h2><p>O en la app instalada, si te pide entrar de nuevo.</p>${st.celu ? `<p class="code">${esc(st.celu)}</p><p class="muted">Sirve una vez, durante 15 minutos.</p>` : `<div class="stack">${boton(st, 'celu', 'Crear un código')}</div>`}</div>
-    ${yo.admin ? `<div class="block"><h2>Personas</h2>${(st.personas ?? []).map((p) => `<div class="sum person"><span>${esc(p.nombre)}</span>${st.confirma === 'quitar:' + p.id ? enlace('quitar', 'Sí, borrar su cuenta', ` data-id="${p.id}"`) : enlace('preguntar', 'Quitar', ` data-v="quitar:${p.id}"`)}</div>`).join('')}<div class="stack">${boton(st, 'invitar', 'Invitar a alguien')}</div>${link(null, 'Este link crea una cuenta. Sirve una vez, durante una semana.')}</div>` : ''}
+    ${yo.rescate ? `<p class="muted">Quien administra creó un link para entrar a tu cuenta ${hora(yo.rescate)}.</p>` : ''}
     <div class="block"><div class="stack">${boton(st, 'cerrar', 'Cerrar sesión')}${seguro('borrarme', 'Borrar mi cuenta', 'Se borran tu cuenta, tu conexión y tus lecturas.')}</div></div>`);
+}
+
+// ---- usuarios: solo quien administra ----
+const dia = (f) => { const d = new Date(f); return `${d.getDate()}/${d.getMonth() + 1}`; };
+export function usuarios(st) {
+  const us = st.usuarios, ls = st.datos.lecturas.filter((l) => !terminada(l));
+  const dice = (u) => (!u.entro ? `Todavía no entró${u.link ? ` · su link vence el ${dia(u.link)}` : ' · su link venció'}` : `${u.conectado ? 'Kindle conectado' : 'Sin Kindle conectado'} · ${u.lecturas === 1 ? '1 lectura' : `${u.lecturas} lecturas`}${u.visto ? ` · entró ${hora(u.visto)}` : ''}`);
+  const fila = (u) => `<div class="user"><div class="sum"><span class="h3">${esc(u.nombre)}</span>${u.nuevo ? '<span class="tag">Nuevo</span>' : ''}</div><p class="muted">${dice(u)}</p>
+    <div class="acts">${enlace('link', u.entro ? 'Mandar link de recuperación' : 'Reenviar link', ` data-id="${u.id}"`)}${st.confirma === 'quitar:' + u.id ? enlace('quitar', 'Sí, borrar su cuenta', ` data-id="${u.id}"`) : enlace('preguntar', 'Quitar', ` data-v="quitar:${u.id}"`)}</div>
+    ${panel(st, u.id, `${u.entro ? 'Abre su cuenta en otro celu' : `Es el link de ${esc(u.nombre)}`}. Sirve una vez, durante 14 días. Mandáselo en privado.`)}</div>`;
+  return pagina(st, { titulo: 'Usuarios', tab: 'usuarios' }, `<form data-form="agregar">${campo('nuevo', 'Agregar a alguien', '', 'required maxlength="30" autocomplete="off" placeholder="Su nombre"')}
+    ${ls.length ? `<div class="field"><label for="sumar">Sumarlo a una lectura</label><select id="sumar"><option value="">Ninguna por ahora</option>${ls.map((l) => `<option value="${l.id}">${esc(l.titulo)}</option>`).join('')}</select></div>` : ''}${cta(st, 'Crear su link')}</form>
+    ${!us ? '<p>Cargando…</p>' : us.length ? `<div class="users">${us.map(fila).join('')}</div>` : '<p>Todavía no hay nadie más.</p>'}`);
 }

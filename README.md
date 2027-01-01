@@ -8,7 +8,7 @@ Por dónde va cada uno en el libro que leen juntos en Kindle, y si conviene segu
 - **El avance** es la posición que sincroniza el Kindle, dividida por el largo del texto. El capítulo, el autor y la portada salen del mismo archivo en Amazon.
 - **Seguir o esperar:** se espera al más atrasado que no esté en pausa. Hasta 5 puntos de ventaja se puede seguir. Terminado es 98% o más. Las reglas están en `public/js/logic.js`.
 - **Se actualiza solo:** un cron por hora toma los avances de más de 8 horas, de a pocos. Actualizar consulta en el momento, con un límite de 2 minutos.
-- **Ingreso:** por invitación, con un link. Solo quien administra puede invitar a alguien sin cuenta. Para otro celu, un código de una vez.
+- **Ingreso,** igual que en Dividimos: quien administra agrega a la persona en **Usuarios** y le manda su link personal, de un solo uso y por 14 días. Se puede reenviar: el anterior deja de servir. Si la persona ya entró, es un link de recuperación y ella lo ve en Mi cuenta. También se invita desde una lectura, con un link de una semana. Para otro celu, un código de una vez.
 
 ## La conexión con Amazon
 
