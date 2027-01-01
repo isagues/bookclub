@@ -1,0 +1,138 @@
+// Arranque, rutas y acciones. Muestra al instante lo último que vio este celu y trae lo nuevo por detrás.
+import * as V from './vistas.js';
+
+const app = document.getElementById('app'), GUARDADO = 'bookclub.estado';
+const leer = () => { try { return JSON.parse(localStorage.getItem(GUARDADO)); } catch { return null; } };
+const LIMPIO = { aviso: '', opciones: false, confirma: '', invitacion: null, celu: '', conexion: null, filtro: '' };
+const st = { ...LIMPIO, datos: leer(), sesion: true, ocupado: false, sinRed: false, duenio: false, nombre: '', direccion: '', invita: null, codigo: '', libros: null, personas: null, sinTapa: new Set() };
+
+const AVISOS = {
+  'sin-clave': 'Falta cargar el secreto CLAVE en Cloudflare, de 20 caracteres o más.', clave: 'Esa clave no es correcta.', codigo: 'Ese código no existe, ya se usó o venció.', nombre: 'Escribí tu nombre.',
+  'sin-cuenta': 'Esa invitación es para quienes ya tienen cuenta.', vencido: 'Ese ingreso venció. Empezá de nuevo.', direccion: 'Esa dirección no trae el código de Amazon. Copiala completa.',
+  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', red: 'No hay conexión. Probá de nuevo.',
+};
+const falla = (e) => AVISOS[e.error] || (e.error === 'amazon' ? `Amazon no respondió bien (${[e.paso, e.estado, e.detalle].filter(Boolean).join(', ')}).` : `Algo falló (${e.detalle || e.error || 'sin detalle'}).`);
+
+async function pedir(accion, datos = {}) {
+  let r, j;
+  try { r = await fetch('/api/' + accion, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) }); j = await r.json(); } catch { st.sinRed = true; throw { error: 'red' }; }
+  st.sinRed = false;
+  if (!r.ok) throw j;
+  if (j.estado) { st.datos = j.estado; st.sesion = true; try { localStorage.setItem(GUARDADO, JSON.stringify(j.estado)); } catch { /* la próxima tarda un poco más */ } }
+  return j;
+}
+function olvidar() { Object.assign(st, LIMPIO, { datos: null, sesion: false, libros: null, personas: null }); try { localStorage.removeItem(GUARDADO); } catch { /* nada */ } }
+async function hacer(f) {
+  if (st.ocupado) return;
+  Object.assign(st, { ocupado: true, aviso: '' }); dibujar();
+  try { await f(); } catch (e) { if (e.error === 'entrar') olvidar(); else if (e.error === 'conectar') ir('conectar'); else { st.aviso = e.error ? falla(e) : `Algo falló (${e.message}).`; if (e.error === 'cifrado') ir('conectar'); } }
+  st.ocupado = false; dibujar();
+}
+
+// ---- rutas ----
+const ruta = () => location.hash.replace(/^#\/?/, '').split('/');
+const ir = (r) => { if (ruta().join('/') !== r) location.hash = '#/' + r; };
+function html() {
+  const [r, id] = ruta();
+  if (!st.sesion || (!st.datos && st.invita)) return V.entrar(st);
+  if (!st.datos) return '<p class="loading">Abriendo Bookclub…</p>';
+  if (r === 'conectar') return V.conectar(st);
+  if (r === 'l') return V.lectura(st, id);
+  if (r === 'nueva' || r === 'copia') return V.elegir(st, id);
+  return r === 'cuenta' ? V.cuenta(st) : V.lecturas(st);
+}
+let ultimo = '';
+function dibujar() {
+  const h = html();
+  if (h === ultimo) return;
+  const f = document.activeElement?.id, v = Object.fromEntries([...app.querySelectorAll('input,textarea')].map((x) => [x.id, x.value]));
+  app.innerHTML = ultimo = h;
+  for (const [k, x] of Object.entries(v)) { const e = document.getElementById(k); if (e) e.value = x; } // lo que estaba a medio escribir
+  if (f) document.getElementById(f)?.focus({ preventScroll: true });
+}
+function cambioRuta() {
+  const [r] = ruta();
+  if (r.startsWith('i=')) { // invitación: el código va después del #, así no llega a ningún registro
+    st.codigo = r.slice(2); history.replaceState(null, '', '#/'); abrirInvitacion(); return;
+  }
+  Object.assign(st, LIMPIO);
+  dibujar(); scrollTo(0, 0);
+  if (!st.datos) return;
+  if (r === 'nueva' || r === 'copia') { st.libros = null; dibujar(); hacer(async () => { st.libros = (await pedir('libros')).libros; }); }
+  if (r === 'cuenta' && st.datos.yo.admin) pedir('personas').then((x) => { st.personas = x.personas; dibujar(); }, () => {});
+}
+async function abrirInvitacion() {
+  await hacer(async () => {
+    const i = await pedir('codigo', { codigo: st.codigo });
+    await pedir('inicio').catch((e) => { if (e.error !== 'entrar') throw e; olvidar(); });
+    if (st.datos && i.tipo === 'invita' && i.titulo) { const { lectura } = await pedir('unirse', { codigo: st.codigo }); ir('l/' + lectura); } else if (!st.datos) st.invita = i;
+  });
+}
+async function entro() { Object.assign(st, { invita: null, codigo: '', duenio: false }); await pedir('inicio'); if (!st.datos.yo.conectado) ir('conectar'); }
+
+// ---- conectar con un código ----
+let espera = 0;
+function esperar() {
+  clearTimeout(espera);
+  const c = st.conexion;
+  if (!c?.codigo) return;
+  espera = setTimeout(async () => {
+    if (st.conexion !== c) return;
+    if (Date.now() > c.vence) { Object.assign(st, { conexion: null, aviso: 'El código venció. Pedí otro.' }); return dibujar(); }
+    try { if (!document.hidden && (await pedir('esperando')).listo) { if (st.conexion === c) listo(); return; } } catch (e) { if (e.error !== 'red') { Object.assign(st, { conexion: null, aviso: falla(e) }); return dibujar(); } }
+    esperar();
+  }, c.cada * 1000);
+}
+function listo() { st.conexion = null; const ls = st.datos.lecturas; ir(ls.length === 1 ? 'l/' + ls[0].id : ''); }
+
+const aca = () => ruta()[1];
+const url = (c) => `${location.origin}/#i=${c}`;
+const ACCIONES = {
+  duenio: () => { st.duenio = !st.duenio; st.aviso = ''; dibujar(); },
+  olvidar: () => { Object.assign(st, { invita: null, codigo: '' }); dibujar(); },
+  codigo: () => hacer(async () => { st.conexion = null; const c = await pedir('conectar'); st.conexion = { codigo: c.codigo, cada: c.cada, vence: c.vence }; esperar(); }),
+  manual: () => hacer(async () => { st.conexion = { manual: true, direccion: (await pedir('enlace')).direccion }; }),
+  desconectar: () => hacer(async () => { await pedir('desconectar'); st.confirma = ''; }),
+  actualizar: () => hacer(async () => { if ((await pedir('actualizar', { lectura: aca() })).reciente) st.aviso = 'Se actualizó recién. Probá en 2 minutos.'; }),
+  invitar: () => hacer(async () => { const l = ruta()[0] === 'l' ? aca() : null; st.invitacion = { lectura: l, url: url((await pedir('invitar', l ? { lectura: l } : {})).codigo) }; }),
+  compartir: async () => { const t = { title: 'Bookclub', text: 'Sumate a mi lectura en Bookclub', url: st.invitacion.url }; try { if (navigator.share) await navigator.share(t); else { await navigator.clipboard.writeText(t.url); st.aviso = 'Link copiado.'; } } catch (e) { if (e.name !== 'AbortError') st.aviso = 'No pude compartirlo. Copiá el link a mano.'; } dibujar(); },
+  opciones: () => { st.opciones = !st.opciones; st.confirma = ''; dibujar(); },
+  preguntar: (d) => { st.confirma = d.v; dibujar(); },
+  pausar: (d) => hacer(() => pedir('pausar', { lectura: aca(), persona: d.id, pausa: !!d.v })),
+  salir: () => hacer(async () => { await pedir('salir', { lectura: aca() }); ir(''); }),
+  borrar: () => hacer(async () => { await pedir('borrar', { lectura: aca() }); ir(''); }),
+  elegir: (d) => hacer(async () => { const l = aca(), r = await pedir(l ? 'copia' : 'crear', { lectura: l, doc: d.id }); location.replace('#/l/' + (l ?? r.lectura)); }),
+  celu: () => hacer(async () => { st.celu = (await pedir('celu')).codigo; }),
+  quitar: (d) => hacer(async () => { await pedir('borrar-cuenta', { persona: d.id }); st.confirma = ''; st.personas = (await pedir('personas')).personas; await pedir('inicio'); }),
+  cerrar: () => hacer(async () => { await pedir('cerrar'); olvidar(); ir(''); }),
+  borrarme: () => hacer(async () => { await pedir('borrar-cuenta'); olvidar(); ir(''); }),
+};
+const valor = (id) => document.getElementById(id)?.value.trim() ?? '';
+const FORMS = {
+  duenio: () => { st.nombre = valor('nombre'); const clave = document.getElementById('clave').value; return hacer(async () => { await pedir('entrar', { clave, nombre: st.nombre }); await entro(); }); },
+  buscar: () => { st.codigo = valor('codigo'); return hacer(async () => { st.invita = await pedir('codigo', { codigo: st.codigo }); }); },
+  codigo: () => { st.nombre = valor('nombre'); return hacer(async () => { await pedir('entrar', { codigo: st.codigo, nombre: st.nombre }); await entro(); }); },
+  direccion: () => { st.direccion = valor('direccion'); return hacer(async () => { await pedir('terminar', { direccion: st.direccion }); st.direccion = ''; listo(); }); },
+};
+app.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACCIONES[b.dataset.act](b.dataset); });
+app.addEventListener('submit', (e) => { e.preventDefault(); FORMS[e.target.dataset.form](); });
+app.addEventListener('input', (e) => { if (e.target.id !== 'filtro') return; st.filtro = e.target.value; const q = st.filtro.toLowerCase(); document.getElementById('lista').innerHTML = V.filas(st, st.libros.filter((l) => (l.titulo + ' ' + l.autor).toLowerCase().includes(q))); });
+document.addEventListener('error', (e) => { const l = e.target.dataset?.lectura; if (l) { st.sinTapa.add(l); dibujar(); } }, true);
+
+// Trae lo del servidor sin frenar lo que se ve.
+let mirado = 0;
+const mirar = () => { if (Date.now() - mirado < 30000 || st.ocupado) return; mirado = Date.now(); pedir('inicio').catch((e) => { if (e.error === 'entrar') olvidar(); else if (!st.datos) st.aviso = falla(e); }).then(() => { if (!st.ocupado) { if (!st.datos && st.sesion) { olvidarSesion(); } dibujar(); } }); };
+const olvidarSesion = () => { st.sesion = false; };
+addEventListener('hashchange', cambioRuta);
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (st.conexion?.codigo) esperar(); else if (st.datos) mirar(); navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); });
+addEventListener('online', () => { mirado = 0; mirar(); });
+
+const invitado = location.hash.startsWith('#i=');
+cambioRuta();
+if (!invitado) mirar();
+// Al llegar una versión nueva recarga, salvo que esté escribiendo o conectando.
+if (navigator.serviceWorker) {
+  const habia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !st.ocupado && !st.conexion && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) location.reload(); });
+  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
+}

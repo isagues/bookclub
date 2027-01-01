@@ -1,0 +1,23 @@
+# Bookclub
+
+Por dónde va cada uno en el libro que leen juntos en Kindle, y si conviene seguir o esperar. Es de Nacho, para amigos y cercanos. Nació como la pestaña Lectura de `habit`.
+
+## Cómo funciona
+
+- **Lecturas:** cada una es un libro con su grupo. Una persona puede tener varias. Cada uno ve solo las lecturas en las que está.
+- **El avance** es la posición que sincroniza el Kindle, dividida por el largo del texto. El capítulo, el autor y la portada salen del mismo archivo en Amazon.
+- **Seguir o esperar:** se espera al más atrasado que no esté en pausa. Hasta 5 puntos de ventaja se puede seguir. Terminado es 98% o más. Las reglas están en `public/js/logic.js`.
+- **Se actualiza solo:** un cron por hora toma los avances de más de 8 horas, de a pocos. Actualizar consulta en el momento, con un límite de 2 minutos.
+- **Ingreso:** por invitación, con un link. Solo quien administra puede invitar a alguien sin cuenta. Para otro celu, un código de una vez.
+
+## La conexión con Amazon
+
+No es una API oficial: puede dejar de andar. Bookclub se registra como un Kindle más, con un código en amazon.com/code, o copiando una dirección si eso falla. Se guarda solo la llave de ese dispositivo, cifrada con el secreto `CLAVE`. Permite ver libros, notas y posición. Si Amazon manda además tokens de la cuenta, se descartan. Al desconectar, hay que quitar el dispositivo a mano desde Amazon. Todo lo que habla con Amazon está en `worker/amazon.js` y solo lee.
+
+## Publicar
+
+1. Cloudflare, **Workers y Pages**, crear una aplicación desde este repo, con `npx wrangler deploy` y sin comando de compilación. La base se crea sola.
+2. En el Worker, **Variables y secretos**, agregar el secreto `CLAVE`, de 20 caracteres o más. Crea la cuenta de quien administra y cifra las conexiones. Si cambia, todos tienen que volver a conectar su Kindle.
+3. Abrir la app, **Administro Bookclub**, y entrar con esa clave.
+
+Cada push a `main` publica.

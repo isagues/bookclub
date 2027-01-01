@@ -1,0 +1,103 @@
+// Las pantallas: reciben el estado y devuelven el HTML.
+import { chapterName, isDone, readGroup } from './logic.js';
+
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const boton = (st, act, t, mas = '') => `<button type="button" class="line" data-act="${act}"${mas}${st.ocupado ? ' disabled' : ''}>${t}</button>`;
+const enlace = (act, t, mas = '') => `<button type="button" class="link" data-act="${act}"${mas}>${t}</button>`;
+const campo = (id, rotulo, valor, mas = '') => `<div class="field"><label for="${id}">${rotulo}</label><input id="${id}" value="${esc(valor)}" ${mas}></div>`;
+const cta = (st, t) => `<button class="cta"${st.ocupado ? ' disabled' : ''}>${st.ocupado ? 'Un momento…' : t}</button>`;
+const ATRAS = '<a class="back" href="#/" aria-label="Volver"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>';
+
+function pagina(st, { titulo, sub = '', tapa = '', atras = false, tab = '' }, cuerpo) {
+  const nav = tab ? `<nav aria-label="Secciones">${[['', 'Lecturas'], ['cuenta', 'Mi cuenta']].map(([r, t]) => `<a href="#/${r}"${r === tab || (tab === 'lecturas' && !r) ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>` : '';
+  const arriba = atras || st.sinRed ? `<div class="top">${atras ? ATRAS : '<span></span>'}${st.sinRed ? '<span>Sin conexión</span>' : ''}</div>` : '';
+  return `<div class="screen"><header class="${tapa ? 'covered' : ''}">${arriba}${tapa}<div><h1>${esc(titulo)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div></header><main><p class="error" role="status">${esc(st.aviso)}</p>${cuerpo}</main>${nav}</div>`;
+}
+const portada = (st, l, cls) => (l.portada && !st.sinTapa.has(l.id) ? `<img class="${cls}" data-lectura="${l.id}" src="/api/portada?id=${encodeURIComponent(l.id)}" alt="">` : '');
+
+// ---- entrar ----
+export function entrar(st) {
+  if (st.duenio) return pagina(st, { titulo: 'Bookclub' }, `<form data-form="duenio">${campo('clave', 'Clave de Cloudflare', '', 'type="password" autocomplete="current-password" required')}${campo('nombre', 'Tu nombre (la primera vez)', st.nombre, 'maxlength="30" autocomplete="given-name"')}${cta(st, 'Entrar')}</form><div class="foot">${enlace('duenio', 'Tengo un código')}</div>`);
+  const i = st.invita;
+  if (i && i.tipo === 'celu') return pagina(st, { titulo: `Hola, ${i.de}` }, `<form data-form="codigo"><p>Vas a entrar con tu cuenta en este celu.</p>${cta(st, 'Entrar')}</form>`);
+  if (i && !i.cuentas) return pagina(st, { titulo: i.titulo || 'Bookclub', sub: `${i.de} te invitó` }, `<p>Para sumarte necesitás una cuenta. Si ya tenés, entrá con tu código y abrí la invitación de nuevo.</p><p>Si no, pedísela a quien administra Bookclub.</p><div class="foot">${enlace('olvidar', 'Tengo un código')}</div>`);
+  if (i) return pagina(st, { titulo: i.titulo || 'Bookclub', sub: i.titulo ? `${i.de} te invitó a leerlo juntos` : `${i.de} te invitó` }, `<form data-form="codigo">${campo('nombre', '¿Cómo te llamás?', st.nombre, 'required maxlength="30" autocomplete="given-name"')}${cta(st, 'Sumarme')}</form>`);
+  return pagina(st, { titulo: 'Bookclub', sub: 'Por dónde va cada uno en el libro que leen juntos.' }, `<form data-form="buscar">${campo('codigo', 'Tu código', '', 'required autocomplete="off" autocapitalize="characters" spellcheck="false"')}${cta(st, 'Seguir')}</form><div class="foot">${enlace('duenio', 'Administro Bookclub')}</div>`);
+}
+
+// ---- conectar Amazon ----
+const IMPLICA = '<p class="muted">Bookclub queda como un Kindle más en tu cuenta. Puede ver tus libros, tus notas y por dónde vas. No tiene tu contraseña, y lo cortás cuando quieras desde los dispositivos de Amazon. No es una vía oficial de Amazon: puede dejar de andar.</p>';
+export function conectar(st) {
+  const c = st.conexion;
+  let cuerpo;
+  if (c?.manual) {
+    cuerpo = `<ol><li>${c.direccion ? `<a class="line ext" href="${esc(c.direccion)}" target="_blank" rel="noopener noreferrer">Abrir Amazon</a>` : 'Preparando…'}<br>Entrá con la cuenta de tu Kindle.</li><li>Vas a terminar en una página que dice que no existe. Es lo esperado: copiá su dirección completa.</li></ol>
+      <form data-form="direccion"><div class="field"><label for="direccion">Pegala acá</label><textarea id="direccion" rows="4" required autocomplete="off" spellcheck="false">${esc(st.direccion)}</textarea></div>${cta(st, 'Conectar')}</form><div class="foot">${enlace('codigo', 'Usar un código')}</div>`;
+  } else if (c?.codigo) {
+    cuerpo = `<p>Abrí la página de Amazon, entrá con la cuenta de tu Kindle y escribí este código:</p><p class="code" aria-label="Código ${esc(c.codigo.split('').join(' '))}">${esc(c.codigo)}</p>
+      <a class="line ext" href="https://www.amazon.com/code" target="_blank" rel="noopener noreferrer">Abrir amazon.com/code</a><p class="muted">Esperando a Amazon… Al volver acá sigue solo.</p><div class="foot">${enlace('codigo', 'Otro código')}${enlace('manual', 'No me funciona')}</div>`;
+  } else cuerpo = `${IMPLICA}<button type="button" class="cta" data-act="codigo"${st.ocupado ? ' disabled' : ''}>${st.ocupado ? 'Un momento…' : 'Conectar'}</button><div class="foot">${st.aviso ? enlace('manual', 'Conectar de otra forma') : ''}</div>`;
+  return pagina(st, { titulo: 'Conectá tu Kindle', tab: 'cuenta' }, cuerpo);
+}
+
+// ---- lecturas ----
+function veredicto(l, yo) {
+  const m = l.miembros.find((x) => x.id === yo.id), r = readGroup(m.pct, l.miembros.filter((x) => x.id !== yo.id && !x.pausa)), o = l.miembros.find((x) => x.id === r.id);
+  if (r.type === 'done') return l.miembros.every((x) => x.pausa || isDone(x.pct)) ? ['¡Lo terminaron!', ''] : ['Lo terminaste', `Faltan ${nombres(l.miembros.filter((x) => !x.pausa && !isDone(x.pct)))}.`];
+  const cap = o && chapterName(o.capitulo), hasta = /^Capítulo [^:]/.test(cap ?? '') ? cap.replace('C', 'el c') : `“${o?.capitulo}”`;
+  return {
+    unknown: m.elegido ? ['Falta tu avance', 'Abrí el libro en tu Kindle y sincronizalo por wifi.'] : ['Falta tu libro', 'Elegí tu copia para empezar.'],
+    alone: ['Podés seguir', l.miembros.length > 1 ? 'Todavía no hay avance de los demás.' : 'Invitá a alguien para leerlo juntos.'],
+    even: ['Podés seguir', 'Van a la par.'],
+    behind: ['Podés seguir', o?.capitulo && o.capitulo !== m.capitulo ? `Hasta ${hasta}, donde va ${o.nombre}.` : `${o?.nombre} va ${r.by}% adelante.`],
+    ahead: ['Podés seguir', `Le llevás ${r.by}% a ${o?.nombre}.`],
+    wait: [`Esperá a ${o?.nombre}`, `Le llevás ${r.by}%.`],
+  }[r.type];
+}
+const nombres = (ms) => ms.map((x) => x.nombre).join(' y ').replace(/ y (?=.* y )/g, ', ');
+const terminada = (l) => l.miembros.every((x) => x.pausa || isDone(x.pct)) && l.miembros.some((x) => isDone(x.pct));
+const pct = (x) => (x.pct == null ? '–' : Math.round(x.pct) + '%');
+
+export function lecturas(st) {
+  const { lecturas: ls, yo } = st.datos, tarjeta = (l) => `<a class="card" href="#/l/${l.id}">${portada(st, l, 'thumb') || '<span class="thumb"></span>'}<span class="grow"><span class="h3">${esc(l.titulo)}</span><b>${esc(veredicto(l, yo)[0])}</b><span class="muted">${l.miembros.map((x) => `${esc(x.nombre)} ${pct(x)}`).join(' · ')}</span></span></a>`;
+  const curso = ls.filter((l) => !terminada(l)), fin = ls.filter(terminada);
+  return pagina(st, { titulo: 'Lecturas', tab: 'lecturas' }, `${ls.length ? `<div>${curso.map(tarjeta).join('')}</div>` : '<p>Todavía no tenés ninguna. Elegí un libro de tu Kindle y después invitá a quien quieras.</p>'}
+    <div class="stack"><a class="line ext" href="#/nueva">Nueva lectura</a></div>${fin.length ? `<h2 class="area">Terminadas</h2><div>${fin.map(tarjeta).join('')}</div>` : ''}`);
+}
+
+const fecha = (f) => new Date(f).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const hora = (f) => { const d = new Date(f), dia = (x) => new Date(x).toDateString(), h = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }); return dia(f) === dia(Date.now()) ? `hoy a las ${h}` : dia(f) === dia(Date.now() - 864e5) ? `ayer a las ${h}` : `el ${d.getDate()}/${d.getMonth() + 1} a las ${h}`; };
+function persona(x) {
+  const dice = !x.conectado ? 'Falta que conecte su Kindle' : !x.elegido ? 'Falta que elija su copia' : x.pct == null ? 'Sin avance sincronizado' : chapterName(x.capitulo);
+  return `<div class="reader${x.pausa ? ' paused' : ''}"><div class="sum"><b>${esc(x.nombre)}</b><b>${pct(x)}</b></div><i><b style="width:${x.pct ?? 0}%"></b></i><div class="sum muted"><span>${esc(dice)}${x.pausa ? ' · en pausa' : ''}${x.falla ? ' · no se pudo actualizar' : ''}</span><span>${x.fecha ? fecha(x.fecha) : ''}</span></div></div>`;
+}
+export function lectura(st, id) {
+  const l = st.datos.lecturas.find((x) => x.id === id), { yo } = st.datos;
+  if (!l) return pagina(st, { titulo: 'Lecturas', tab: 'lecturas' }, '<p>Esa lectura ya no está.</p><div class="stack"><a class="line ext" href="#/">Ver mis lecturas</a></div>');
+  const m = l.miembros.find((x) => x.id === yo.id), [dice, detalle] = veredicto(l, yo), otros = l.miembros.filter((x) => x !== m).sort((a, b) => a.pausa - b.pausa || (b.pct ?? -1) - (a.pct ?? -1));
+  const inv = st.invitacion?.lectura === id ? `<div class="pick"><p>Mandale este link. Sirve una semana${yo.admin ? ' y para una sola cuenta nueva' : ''}.</p><p class="url">${esc(st.invitacion.url)}</p>${enlace('compartir', 'Compartir')}</div>` : '';
+  const puede = (x) => x === m || l.mia;
+  const ops = st.opciones ? `<div class="stack">${l.miembros.filter(puede).map((x) => boton(st, 'pausar', x.pausa ? `${x === m ? 'Volver a leer' : `Esperar de nuevo a ${esc(x.nombre)}`}` : x === m ? 'Poner en pausa: que no me esperen' : `No esperar a ${esc(x.nombre)}`, ` data-id="${x.id}" data-v="${x.pausa ? '' : 1}"`)).join('')}
+      <a class="line ext" href="#/copia/${l.id}">Cambiar mi copia</a>${st.confirma ? `<p>${l.mia && st.confirma === 'borrar' ? 'Se borra para todos.' : 'Vas a dejar de ver esta lectura.'}</p>${boton(st, st.confirma, 'Sí, seguro')}` : `${boton(st, 'preguntar', 'Salir de la lectura', ' data-v="salir"')}${l.mia && otros.length ? boton(st, 'preguntar', 'Borrar la lectura', ' data-v="borrar"') : ''}`}</div>` : '';
+  const falta = !yo.conectado ? '<div class="stack"><a class="line ext" href="#/conectar">Conectar mi Kindle</a></div>' : !m.elegido ? `<div class="stack"><a class="line ext" href="#/copia/${l.id}">Elegir mi copia</a></div>` : '';
+  return pagina(st, { titulo: l.titulo, sub: l.autor, tapa: portada(st, l, 'cover'), atras: true, tab: 'lecturas' }, `<div class="verdict"><h2>${esc(dice)}</h2>${detalle ? `<p>${esc(detalle)}</p>` : ''}</div>${falta}${[m, ...otros].map(persona).join('')}
+    <div class="stack">${l.cuando ? `<p class="muted">Actualizado ${hora(l.cuando)}.</p>` : ''}${boton(st, 'actualizar', st.ocupado ? 'Actualizando…' : 'Actualizar')}</div>${inv}
+    <div class="foot">${enlace('invitar', 'Invitar')}${enlace('opciones', 'Opciones', ` aria-expanded="${st.opciones}"`)}</div>${ops}`);
+}
+
+// Elegir un libro de los propios: para una lectura nueva o para decir cuál es mi copia.
+export function elegir(st, lecturaId) {
+  const q = st.filtro.toLowerCase(), ls = st.libros?.filter((l) => !q || l.titulo.toLowerCase().includes(q) || l.autor.toLowerCase().includes(q));
+  return pagina(st, { titulo: lecturaId ? '¿Cuál es tu copia?' : '¿Qué van a leer?', atras: true, tab: 'lecturas' }, !ls ? `<p>${st.aviso ? '' : 'Buscando en tu Kindle…'}</p>` : `<div class="field"><label for="filtro">Buscar</label><input id="filtro" type="search" value="${esc(st.filtro)}" autocomplete="off"></div>
+    <div id="lista">${filas(st, ls)}</div>`);
+}
+export const filas = (st, ls) => ls.slice(0, 60).map((l) => `<button type="button" class="row" data-act="elegir" data-id="${esc(l.id)}"${st.ocupado ? ' disabled' : ''}><span class="h3">${esc(l.titulo)}</span>${l.autor ? `<span class="muted">${esc(l.autor)}</span>` : ''}</button>`).join('') || '<p>No encontré ese libro. Si lo mandaste recién, probá en unos minutos.</p>';
+
+export function cuenta(st) {
+  const { yo } = st.datos, seguro = (que, t, aviso) => (st.confirma === que ? `<p>${aviso}</p>${boton(st, que, 'Sí, seguro')}` : boton(st, 'preguntar', t, ` data-v="${que}"`));
+  const link = (k, texto) => (st.invitacion?.lectura === k ? `<div class="pick"><p>${texto}</p><p class="url">${esc(st.invitacion.url)}</p>${enlace('compartir', 'Compartir')}</div>` : '');
+  return pagina(st, { titulo: yo.nombre, tab: 'cuenta' }, `<div class="block"><h2>Mi Kindle</h2>${yo.conectado ? `<p>Conectado.</p><div class="stack">${seguro('desconectar', 'Desconectar', 'Se borra la conexión. Después quitá “Bookclub” de los dispositivos en tu cuenta de Amazon.')}</div>` : '<div class="stack"><a class="line ext" href="#/conectar">Conectar</a></div>'}</div>
+    <div class="block"><h2>Entrar en otro celu</h2><p>O en la app instalada, si te pide entrar de nuevo.</p>${st.celu ? `<p class="code">${esc(st.celu)}</p><p class="muted">Sirve una vez, durante 15 minutos.</p>` : `<div class="stack">${boton(st, 'celu', 'Crear un código')}</div>`}</div>
+    ${yo.admin ? `<div class="block"><h2>Personas</h2>${(st.personas ?? []).map((p) => `<div class="sum person"><span>${esc(p.nombre)}</span>${st.confirma === 'quitar:' + p.id ? enlace('quitar', 'Sí, borrar su cuenta', ` data-id="${p.id}"`) : enlace('preguntar', 'Quitar', ` data-v="quitar:${p.id}"`)}</div>`).join('')}<div class="stack">${boton(st, 'invitar', 'Invitar a alguien')}</div>${link(null, 'Este link crea una cuenta. Sirve una vez, durante una semana.')}</div>` : ''}
+    <div class="block"><div class="stack">${boton(st, 'cerrar', 'Cerrar sesión')}${seguro('borrarme', 'Borrar mi cuenta', 'Se borran tu cuenta, tu conexión y tus lecturas.')}</div></div>`);
+}

@@ -1,0 +1,16 @@
+{
+  "name": "bookclub",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  // Para firmar los pedidos a Amazon (worker/amazon.js).
+  "compatibility_flags": ["nodejs_compat"],
+  // Arma dist/ a partir de public/, con la versión adentro del service worker.
+  "build": { "command": "node scripts/armar.mjs" },
+  "assets": { "directory": "dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  // Sin id: wrangler crea la base la primera vez que se publica.
+  "d1_databases": [{ "binding": "DB" }],
+  // Cada hora toma los avances de más de 8 horas, de a pocos.
+  "triggers": { "crons": ["17 * * * *"] },
+  // Sin registros de pedidos: llevan códigos de ingreso.
+  "observability": { "enabled": false }
+}
