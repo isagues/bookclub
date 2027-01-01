@@ -94,12 +94,15 @@ export function elegir(st, lecturaId) {
   return pagina(st, { titulo: lecturaId ? '¿Cuál es tu copia?' : '¿Qué van a leer?', atras: true, tab: 'lecturas' }, !st.libros ? `<p>${st.aviso ? '' : 'Buscando en tu Kindle…'}</p>` : `<div class="field"><label for="filtro">Buscar</label><input id="filtro" type="search" value="${esc(st.filtro)}" autocomplete="off"></div>
     <div id="lista">${filas(st)}</div>`);
 }
-// Del más nuevo al más viejo, como los manda el servidor. Los diccionarios salen solo si se los busca.
+// Primero los que leyó último, como los manda el servidor. Los diccionarios salen solo si se los busca.
 const plano = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 export function filas(st) {
   const q = plano(st.filtro.trim()), ls = st.libros.map((x) => ({ ...x, ...cleanBook(x.titulo, x.autor), original: x.titulo })).filter((l) => (q ? plano(`${l.titulo} ${l.autor} ${l.original}`).includes(q) : !isReference(l.titulo)));
   const año = new Date().getFullYear(), cuando = (f) => { const d = new Date(f); return `${d.getDate()}/${d.getMonth() + 1}${d.getFullYear() === año ? '' : `/${String(d.getFullYear()).slice(2)}`}`; };
-  return ls.slice(0, 60).map((l) => `<button type="button" class="row" data-act="elegir" data-id="${esc(l.id)}"${st.ocupado ? ' disabled' : ''}><span class="h3">${esc(l.titulo)}</span>${l.autor || l.agregado ? `<span class="sum muted"><span>${esc(l.autor)}</span><span>${l.agregado ? cuando(l.agregado) : ''}</span></span>` : ''}</button>`).join('') || `<p>${q ? 'No encontré ese libro.' : 'No hay libros en tu Kindle.'} Si lo mandaste recién, probá en unos minutos.</p>`;
+  // Si Amazon no manda la fecha de lectura, llega un 1.
+  const dato = (l) => (l.leido > 1 ? `leído ${cuando(l.leido)}` : l.leido ? 'empezado' : l.agregado ? `sumado ${cuando(l.agregado)}` : '');
+  const mas = ls.length > st.cuantos || (!q && st.siguiente != null) ? `<div class="stack">${boton(st, 'mas', st.ocupado ? 'Buscando…' : 'Ver más')}</div>` : '';
+  return ls.slice(0, st.cuantos).map((l) => `<button type="button" class="row" data-act="elegir" data-id="${esc(l.id)}"${st.ocupado ? ' disabled' : ''}><span class="h3">${esc(l.titulo)}</span>${l.autor || dato(l) ? `<span class="sum muted"><span>${esc(l.autor)}</span><span>${dato(l)}</span></span>` : ''}</button>`).join('') + mas || `<p>${q ? 'No encontré ese libro.' : 'No hay libros en tu Kindle.'} Si lo mandaste recién, probá en unos minutos.</p>`;
 }
 
 export function cuenta(st) {

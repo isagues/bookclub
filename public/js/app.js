@@ -3,7 +3,7 @@ import * as V from './vistas.js';
 
 const app = document.getElementById('app'), GUARDADO = 'bookclub.estado';
 const leer = () => { try { return JSON.parse(localStorage.getItem(GUARDADO)); } catch { return null; } };
-const LIMPIO = { aviso: '', opciones: false, corrige: false, confirma: '', invitacion: null, celu: '', conexion: null, filtro: '' };
+const LIMPIO = { aviso: '', opciones: false, corrige: false, confirma: '', invitacion: null, celu: '', conexion: null, filtro: '', cuantos: 40, siguiente: null };
 const st = { ...LIMPIO, datos: leer(), sesion: true, ocupado: false, sinRed: false, duenio: false, nombre: '', direccion: '', invita: null, codigo: '', libros: null, usuarios: null, sinTapa: new Set() };
 
 const AVISOS = {
@@ -60,9 +60,10 @@ function cambioRuta() {
   Object.assign(st, LIMPIO);
   dibujar(); scrollTo(0, 0);
   if (!st.datos) return;
-  if (r === 'nueva' || r === 'copia') { st.libros = null; dibujar(); hacer(async () => { st.libros = (await pedir('libros')).libros; }); }
+  if (r === 'nueva' || r === 'copia') { st.libros = null; dibujar(); hacer(() => traerLibros(0)); }
   if (r === 'usuarios' && st.datos.yo.admin) traerUsuarios().then(dibujar, (e) => { st.aviso = falla(e); dibujar(); });
 }
+async function traerLibros(desde) { const r = await pedir('libros', { desde }); Object.assign(st, { libros: r.libros, siguiente: r.siguiente }); }
 // Los marca como vistos, así que el número de la pestaña se va.
 async function traerUsuarios() { st.usuarios = (await pedir('usuarios')).usuarios; if (st.datos) st.datos.nuevos = 0; }
 async function abrirInvitacion() {
@@ -117,6 +118,7 @@ const ACCIONES = {
   compartir: async () => { const t = { title: 'Bookclub', text: st.invitacion.texto, url: st.invitacion.url }; try { if (navigator.share) await navigator.share(paraCompartir(t)); else { await navigator.clipboard.writeText(t.url); st.aviso = 'Link copiado.'; } } catch (e) { if (e.name !== 'AbortError') st.aviso = 'No pude compartirlo. Copiá el link a mano.'; } dibujar(); },
   // Lo que mandó Amazon sobre mi avance, sin el título.
   diagnostico: async () => { const m = st.datos.lecturas.find((l) => l.id === aca()).miembros.find((x) => x.id === st.datos.yo.id), t = JSON.stringify({ pct: m.pct, fecha: m.fecha, registros: m.registros }); try { await navigator.clipboard.writeText(t); st.aviso = 'Diagnóstico copiado.'; } catch { st.aviso = t; } dibujar(); scrollTo(0, 0); },
+  mas: () => { st.cuantos += 40; if (st.siguiente == null || st.filtro.trim()) return dibujar(); return hacer(() => traerLibros(st.siguiente)); },
   corregir: () => { st.corrige = true; dibujar(); },
   opciones: () => { st.opciones = !st.opciones; st.corrige = false; st.confirma = ''; dibujar(); },
   preguntar: (d) => { st.confirma = d.v; dibujar(); },

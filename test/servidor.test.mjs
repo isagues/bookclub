@@ -141,3 +141,11 @@ test('los libros van del último sumado al primero', () => {
   const l = leerLista(m('sin fecha', 'EBOK', '', '2026-12-31T00:00:00+0000') + m('viejo', 'EBOK', '2020-01-01T00:00:00+0000', '2026-12-30T00:00:00+0000') + m('nuevo', 'PDOC', '2026-12-20T10:00:00+0000') + m('doc', 'PDOC', '', '2026-11-01T00:00:00+0000'));
   assert.deepEqual(l.map((x) => x.titulo), ['nuevo', 'doc', 'viejo', 'sin fecha']); assert.equal(l[0].agregado, Date.UTC(2026, 11, 20, 10));
 });
+
+test('el selector ordena por última lectura, de a tandas y sin repreguntar', async () => {
+  amazon.cuentas.N = Object.fromEntries(Array.from({ length: 50 }, (_, i) => ['Libro ' + i, i === 20 || i === 45 ? 5000 : null])); amazon.cuentas.N['Oxford Dictionary'] = null;
+  const n = await admin(); amazon.vistos = []; let r = await n('libros'); assert.equal(amazon.vistos.length, 37); assert.equal(r.libros.length, 51); assert.equal(r.libros[0].titulo, 'Libro 20'); assert.equal(r.siguiente, 36);
+  r = await n('libros', { desde: 36 }); assert.deepEqual(r.libros.slice(0, 2).map((l) => l.titulo).sort(), ['Libro 20', 'Libro 45']); assert.equal(r.siguiente, null);
+  amazon.vistos = []; await n('libros'); assert.equal(amazon.vistos.length, 1); salto = 11 * 60000; amazon.cuentas.N['Libro 3'] = 10; amazon.vistos = []; r = await n('libros'); assert.equal(amazon.vistos.length, 37); assert.ok(r.libros.slice(0, 3).some((l) => l.titulo === 'Libro 3'));
+  const id = (await n('inicio')).estado.yo.id; await n('desconectar'); assert.ok(!JSON.stringify(env.DB.todo('leidos')).includes(id));
+});

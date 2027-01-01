@@ -1,12 +1,14 @@
 // La app se sirve desde dist/. Acá están el ingreso, las lecturas y lo que se actualiza solo.
 import * as amz from './amazon.js';
 import { MINIMO, azar, cifrar, codigo, descifrar, huella, iguales, limpiarCodigo } from './cripto.js';
-import { DONE, cleanBook, sameBook } from '../public/js/logic.js';
+import { DONE, cleanBook, isReference, sameBook } from '../public/js/logic.js';
 
 const MIN = 60000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SEGUIDO = 2 * MIN; // Actualizar no vuelve a consultar a Amazon antes de esto
 const VIEJO = 8 * HORA;  // lo que toma el cron
 const TOPE = 30;         // pedidos a Amazon por llamada; Cloudflare corta cerca de 50
+const TANDA = 36;        // libros a los que se les pregunta la última lectura por llamada
+const FRESCO = 10 * MIN; // mientras tanto vale lo que ya se preguntó
 const MAX_MIEMBROS = 15, MAX_LECTURAS = 20;
 const CAB = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 const json = (d, status = 200, mas = {}) => Response.json(d, { status, headers: { ...CAB, ...mas } });
@@ -21,6 +23,8 @@ const TABLAS = [
   'CREATE TABLE IF NOT EXISTS miembros (lectura TEXT NOT NULL, persona TEXT NOT NULL, doc TEXT, avance TEXT, cuando INTEGER NOT NULL DEFAULT 0, pausa INTEGER NOT NULL DEFAULT 0, desde INTEGER NOT NULL, PRIMARY KEY (lectura, persona))',
   // Por copia: el largo y los capítulos del archivo de alguien. Se bajan una vez.
   'CREATE TABLE IF NOT EXISTS fichas (persona TEXT NOT NULL, doc TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (persona, doc))',
+  // Cuándo leyó cada libro por última vez, para ordenar el selector. fecha vacía: nunca lo abrió.
+  'CREATE TABLE IF NOT EXISTS leidos (persona TEXT NOT NULL, doc TEXT NOT NULL, fecha INTEGER, cuando INTEGER NOT NULL, PRIMARY KEY (persona, doc))',
 ];
 let lista;
 // Columnas que se sumaron después. entro: primera vez; visto: última; miro: cuándo miró Usuarios; rescate: link hecho por quien administra.
@@ -208,7 +212,7 @@ async function salir(env, lectura, persona) {
 }
 async function desconectar(env, persona) {
   for (const k of ['amazon:', 'codigo:', 'enlace:']) await secreto.borrar(env, k + persona);
-  await hacer(env, 'DELETE FROM fichas WHERE persona = ?', persona);
+  for (const t of ['fichas', 'leidos']) await hacer(env, `DELETE FROM ${t} WHERE persona = ?`, persona);
 }
 const pedirCredencial = async (env, yo) => { const c = await credencial(env, yo.id); if (!c) throw new Falla('conectar', 409); return c; };
 
@@ -255,7 +259,23 @@ const acciones = {
   },
   async traer(env, yo) { return { codigo: await nuevoCodigo(env, 'traer', yo.id, null, false, 15 * MIN) }; },
   async desconectar(env, yo) { await desconectar(env, yo.id); await hacer(env, 'UPDATE miembros SET doc = NULL, avance = NULL, cuando = 0 WHERE persona = ?', yo.id); },
-  async libros(env, yo) { return { libros: (await amz.biblioteca(await pedirCredencial(env, yo))).slice(0, 300).map(({ id, titulo, autor, agregado }) => ({ id, titulo, autor, agregado })) }; },
+  // Todos los libros, primero los que leyó último y después los últimos que sumó. La última lectura se pregunta de a tandas,
+  // empezando por los más nuevos: `desde` pide la siguiente.
+  async libros(env, yo, d) {
+    const cred = await pedirCredencial(env, yo), todosLibros = await amz.biblioteca(cred), libros = todosLibros.filter((l) => !isReference(l.titulo));
+    const desde = Math.max(0, Math.floor(Number(d.desde) || 0)), tanda = libros.slice(desde, desde + TANDA);
+    const leidos = new Map((await todos(env, 'SELECT doc, fecha, cuando FROM leidos WHERE persona = ?', yo.id)).map((x) => [x.doc, x]));
+    const faltan = tanda.filter((l) => Date.now() - (leidos.get(l.id)?.cuando ?? 0) > FRESCO), nuevos = [];
+    for (let i = 0; i < faltan.length; i += 6) await Promise.all(faltan.slice(i, i + 6).map(async (l) => {
+      try { const p = await amz.posicion(cred, l); nuevos.push({ doc: l.id, fecha: p ? p.fecha ?? 1 : null, cuando: Date.now() }); } catch { /* queda en su lugar por fecha de alta */ }
+    }));
+    if (nuevos.length) await env.DB.batch(nuevos.map((x) => env.DB.prepare('INSERT OR REPLACE INTO leidos (persona, doc, fecha, cuando) VALUES (?, ?, ?, ?)').bind(yo.id, x.doc, x.fecha, x.cuando)));
+    for (const x of nuevos) leidos.set(x.doc, x);
+    return {
+      libros: todosLibros.map(({ id, titulo, autor, agregado }) => ({ id, titulo, autor, agregado, leido: leidos.get(id)?.fecha ?? null })).sort((a, b) => (b.leido ?? 0) - (a.leido ?? 0) || (b.agregado ?? 0) - (a.agregado ?? 0)),
+      siguiente: desde + TANDA < libros.length ? desde + TANDA : null,
+    };
+  },
   async crear(env, yo, d) {
     if ((await uno(env, 'SELECT COUNT(*) AS n FROM miembros WHERE persona = ?', yo.id)).n >= MAX_LECTURAS) throw new Falla('muchas');
     const cred = await pedirCredencial(env, yo), doc = (await amz.biblioteca(cred)).find((l) => l.id === d.doc);

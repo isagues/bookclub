@@ -37,7 +37,7 @@ globalThis.fetch = async (dir, o = {}) => {
   if (!createVerify('RSA-SHA256').update(`GET\n${ruta + u.search}\n${f.slice(i + 1)}\n\n${quien}`).verify(publicKey, f.slice(0, i), 'base64')) throw new Error('firma');
   if (amazon.rechaza.has(quien)) return new Response('', { status: 403 });
   const libros = Object.entries(amazon.cuentas[quien] ?? {}), id = u.searchParams.get('key');
-  if (ruta.endsWith('syncMetaData')) return new Response(libros.map(([t], n) => `<meta_data><ASIN>${quien}${n}</ASIN><title>${t}</title><cde_contenttype>PDOC</cde_contenttype><purchase_date>2026-12-${20 - n}T12:00:00+0000</purchase_date></meta_data>`).join(''));
+  if (ruta.endsWith('syncMetaData')) return new Response(libros.map(([t], n) => `<meta_data><ASIN>${quien}${n}</ASIN><title>${t}</title><cde_contenttype>PDOC</cde_contenttype><purchase_date>${new Date(Date.UTC(2026, 11, 20 - n)).toISOString()}</purchase_date></meta_data>`).join(''));
   const pos = libros[Number(id.slice(quien.length))]?.[1];
   if (ruta.endsWith('sidecar')) return pos == null ? new Response('', { status: 404 }) : Response.json({ payload: { records: [{ type: 'kindle.lpr', location: String(pos), creationTime: '2026-12-31 20:00:00.0' }] } });
   const [a, z] = o.headers.Range.slice(6).split('-').map(Number); return new Response(amazon.archivo.subarray(a, z + 1), { status: 206 });

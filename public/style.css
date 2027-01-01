@@ -23,7 +23,7 @@ h2{font-size:23px;line-height:1.12;font-weight:800;font-stretch:88%;overflow-wra
 .h3{font-size:18px;line-height:1.2;font-weight:800;font-stretch:88%;overflow-wrap:anywhere;display:block}
 .muted{color:var(--mut);font-size:14px}.error{font-weight:700}.error:empty{display:none}
 .verdict{margin-top:22px}.verdict h2{font-size:38px;line-height:1.02;font-stretch:85%}.verdict p{margin-top:8px;font-size:18px;font-weight:500;overflow-wrap:anywhere}
-.sum{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.sum>:last-child{flex:none}
+.row .sum{gap:12px}.sum{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.sum>:last-child{flex:none}
 .reader{margin-top:22px}.reader>.sum:first-child{font-size:20px}.reader>i{display:block;height:14px;border-radius:7px;background:var(--soft);overflow:hidden;margin:6px 0}.reader>i b{display:block;height:100%;background:var(--ink)}
 .paused>.sum:first-child{color:var(--mut)}.paused>i b{background:#9090aa}
 .card{display:flex;align-items:center;gap:14px;padding:14px 0;text-decoration:none;border-top:2px dashed var(--line)}.card:first-child{border-top:0}
