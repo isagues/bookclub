@@ -24,13 +24,14 @@ const TABLAS = [
   // Por copia: el largo y los capítulos del archivo de alguien. Se bajan una vez.
   'CREATE TABLE IF NOT EXISTS fichas (persona TEXT NOT NULL, doc TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (persona, doc))',
   // Cuándo leyó cada libro por última vez, para ordenar el selector. fecha vacía: nunca lo abrió.
-  'CREATE TABLE IF NOT EXISTS leidos (persona TEXT NOT NULL, doc TEXT NOT NULL, fecha INTEGER, cuando INTEGER NOT NULL, PRIMARY KEY (persona, doc))',
+  'CREATE TABLE IF NOT EXISTS leidos (persona TEXT NOT NULL, doc TEXT NOT NULL, fecha INTEGER, cuando INTEGER NOT NULL, lugar INTEGER, PRIMARY KEY (persona, doc))',
 ];
 let lista;
 // Columnas que se sumaron después. entro: primera vez; visto: última; miro: cuándo miró Usuarios; rescate: link hecho por quien administra.
 async function preparar(db) {
   await db.batch(TABLAS.map((q) => db.prepare(q)));
   const hay = new Set((await db.prepare('PRAGMA table_info(personas)').all()).results.map((c) => c.name));
+  if (!(await db.prepare('PRAGMA table_info(leidos)').all()).results.some((c) => c.name === 'lugar')) await db.prepare('ALTER TABLE leidos ADD COLUMN lugar INTEGER').run();
   if (!(await db.prepare('PRAGMA table_info(lecturas)').all()).results.some((c) => c.name === 'corregido')) await db.prepare('ALTER TABLE lecturas ADD COLUMN corregido INTEGER').run();
   if (hay.has('rescate')) return;
   for (const c of ['entro', 'visto', 'miro', 'rescate']) if (!hay.has(c)) await db.prepare(`ALTER TABLE personas ADD COLUMN ${c} INTEGER`).run();
@@ -133,7 +134,7 @@ async function estado(env, yo) {
     if (!ls.has(f.id)) ls.set(f.id, { id: f.id, ...presentar(f), mia: f.creador === yo.id, portada: !!f.mime, cuando: 0, miembros: [] });
     const l = ls.get(f.id), a = f.avance ? JSON.parse(f.avance) : {};
     l.cuando = Math.max(l.cuando, f.cuando);
-    l.miembros.push({ id: f.persona, nombre: f.nombre, pct: a.pct ?? null, capitulo: a.capitulo ?? '', fecha: a.fecha ?? null, falla: !!a.falla, elegido: !!f.elegido, conectado: !!f.conectado, pausa: !!f.pausa, ...(f.persona === yo.id && { registros: a.registros }) });
+    l.miembros.push({ id: f.persona, nombre: f.nombre, pct: a.pct ?? null, capitulo: a.capitulo ?? '', fecha: a.fecha ?? null, falla: !!a.falla, elegido: !!f.elegido, conectado: !!f.conectado, pausa: !!f.pausa, ...(f.persona === yo.id && { registros: a.registros, pistas: a.pistas }) });
   }
   const nuevos = yo.admin ? (await uno(env, 'SELECT COUNT(*) AS n FROM personas WHERE id != ? AND entro > ?', yo.id, yo.miro ?? 0)).n : 0;
   return { nuevos, yo: { id: yo.id, nombre: yo.nombre, admin: !!yo.admin, rescate: yo.rescate ?? null, conectado: !!await uno(env, 'SELECT 1 FROM secretos WHERE k = ?', 'amazon:' + yo.id) }, lecturas: [...ls.values()] };
@@ -152,7 +153,7 @@ async function avanzar(env, m, cred) {
       if (!g) { g = await amz.ficha(cred, doc); if (g.total) await hacer(env, 'INSERT OR REPLACE INTO fichas (persona, doc, v) VALUES (?, ?, ?)', m.persona, doc.id, JSON.stringify(g)); }
       // Si la posición cambió desde la vez pasada, leyó desde entonces, diga lo que diga la fecha de Amazon.
       const cambio = antes.lugar !== undefined && antes.lugar !== p.lugar ? Date.now() : antes.cambio ?? 0;
-      a = { lugar: p.lugar, cambio, registros: p.registros, pct: g.total ? Math.min(100, Math.max(0, p.lugar / g.total * 100)) : null, capitulo: g.toc.findLast(([d]) => d <= p.lugar)?.[1] ?? '', fecha: Math.max(p.fecha ?? 0, cambio) || null };
+      a = { lugar: p.lugar, cambio, registros: p.registros, pistas: p.pistas, pct: g.total ? Math.min(100, Math.max(0, p.lugar / g.total * 100)) : null, capitulo: g.toc.findLast(([d]) => d <= p.lugar)?.[1] ?? '', fecha: Math.max(p.fecha ?? 0, cambio) || null };
     }
   } catch (e) { a = { ...antes, falla: e instanceof amz.ErrorAmazon ? e.message : e.name }; }
   await hacer(env, 'UPDATE miembros SET avance = ?, cuando = ? WHERE lectura = ? AND persona = ? AND doc = ?', JSON.stringify(a), Date.now(), m.lectura, m.persona, m.doc);
@@ -264,12 +265,16 @@ const acciones = {
   async libros(env, yo, d) {
     const cred = await pedirCredencial(env, yo), todosLibros = await amz.biblioteca(cred), libros = todosLibros.filter((l) => !isReference(l.titulo));
     const desde = Math.max(0, Math.floor(Number(d.desde) || 0)), tanda = libros.slice(desde, desde + TANDA);
-    const leidos = new Map((await todos(env, 'SELECT doc, fecha, cuando FROM leidos WHERE persona = ?', yo.id)).map((x) => [x.doc, x]));
+    const leidos = new Map((await todos(env, 'SELECT doc, fecha, cuando, lugar FROM leidos WHERE persona = ?', yo.id)).map((x) => [x.doc, x]));
     const faltan = tanda.filter((l) => Date.now() - (leidos.get(l.id)?.cuando ?? 0) > FRESCO), nuevos = [];
     for (let i = 0; i < faltan.length; i += 6) await Promise.all(faltan.slice(i, i + 6).map(async (l) => {
-      try { const p = await amz.posicion(cred, l); nuevos.push({ doc: l.id, fecha: p ? p.fecha ?? 1 : null, cuando: Date.now() }); } catch { /* queda en su lugar por fecha de alta */ }
+      try {
+        // Igual que en las lecturas: si la posición se movió desde la vez pasada, leyó desde entonces.
+        const p = await amz.posicion(cred, l), antes = leidos.get(l.id), movio = p && antes && antes.lugar !== p.lugar && (antes.lugar != null || antes.fecha == null);
+        nuevos.push({ doc: l.id, lugar: p?.lugar ?? null, fecha: !p ? null : movio ? Date.now() : Math.max(p.fecha ?? 1, antes?.fecha ?? 0), cuando: Date.now() });
+      } catch { /* queda en su lugar por fecha de alta */ }
     }));
-    if (nuevos.length) await env.DB.batch(nuevos.map((x) => env.DB.prepare('INSERT OR REPLACE INTO leidos (persona, doc, fecha, cuando) VALUES (?, ?, ?, ?)').bind(yo.id, x.doc, x.fecha, x.cuando)));
+    if (nuevos.length) await env.DB.batch(nuevos.map((x) => env.DB.prepare('INSERT OR REPLACE INTO leidos (persona, doc, fecha, cuando, lugar) VALUES (?, ?, ?, ?, ?)').bind(yo.id, x.doc, x.fecha, x.cuando, x.lugar)));
     for (const x of nuevos) leidos.set(x.doc, x);
     return {
       libros: todosLibros.map(({ id, titulo, autor, agregado }) => ({ id, titulo, autor, agregado, leido: leidos.get(id)?.fecha ?? null })).sort((a, b) => (b.leido ?? 0) - (a.leido ?? 0) || (b.agregado ?? 0) - (a.agregado ?? 0)),

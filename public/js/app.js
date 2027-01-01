@@ -117,7 +117,7 @@ const ACCIONES = {
   link: (d) => hacer(async () => { await linkDe(await pedir('link', { persona: d.id })); }),
   compartir: async () => { const t = { title: 'Bookclub', text: st.invitacion.texto, url: st.invitacion.url }; try { if (navigator.share) await navigator.share(paraCompartir(t)); else { await navigator.clipboard.writeText(t.url); st.aviso = 'Link copiado.'; } } catch (e) { if (e.name !== 'AbortError') st.aviso = 'No pude compartirlo. Copiá el link a mano.'; } dibujar(); },
   // Lo que mandó Amazon sobre mi avance, sin el título.
-  diagnostico: async () => { const m = st.datos.lecturas.find((l) => l.id === aca()).miembros.find((x) => x.id === st.datos.yo.id), t = JSON.stringify({ pct: m.pct, fecha: m.fecha, registros: m.registros }); try { await navigator.clipboard.writeText(t); st.aviso = 'Diagnóstico copiado.'; } catch { st.aviso = t; } dibujar(); scrollTo(0, 0); },
+  diagnostico: async () => { const m = st.datos.lecturas.find((l) => l.id === aca()).miembros.find((x) => x.id === st.datos.yo.id), t = JSON.stringify({ pct: m.pct, fecha: m.fecha, registros: m.registros, pistas: m.pistas }); try { await navigator.clipboard.writeText(t); st.aviso = 'Diagnóstico copiado.'; } catch { st.aviso = t; } dibujar(); scrollTo(0, 0); },
   mas: () => { st.cuantos += 40; if (st.siguiente == null || st.filtro.trim()) return dibujar(); return hacer(() => traerLibros(st.siguiente)); },
   corregir: () => { st.corrige = true; dibujar(); },
   opciones: () => { st.opciones = !st.opciones; st.corrige = false; st.confirma = ''; dibujar(); },

@@ -24,6 +24,8 @@ test('título y autor limpios', () => {
 });
 
 test('diccionarios', () => {
-  for (const t of ['The New Oxford American Dictionary', 'Diccionario de la lengua española', 'Duden – Das Wörterbuch', 'Le Nouveau Dictionnaire', 'Kindle User’s Guide']) assert.ok(isReference(t), t);
-  for (const t of ['Children of Dune', 'Project Hail Mary', 'Guía del autoestopista galáctico']) assert.ok(!isReference(t), t);
+  for (const t of ['The New Oxford American Dictionary', 'Diccionario de la lengua española', 'Duden – Das Wörterbuch', 'Le Nouveau Dictionnaire', 'Kindle User’s Guide', 'Texlang Marathi Shabdabhandar (Marathi Edition)', 'Rajpal Hindi Shabdkosh (Hindi Edition)', 'Shabdhatharavali (Malayalam Edition)', 'Xian Dai Han Yu Ci Dian (现代汉语词典) (Chinese Edition)']) assert.ok(isReference(t), t);
+  for (const t of ['Children of Dune', 'Project Hail Mary', 'Guía del autoestopista galáctico', 'The Final Empire', 'World Order', 'Piranesi', 'Hamlet']) assert.ok(!isReference(t), t);
 });
+
+test('autor presentable en el selector', () => { assert.equal(cleanBook('cover', 'alguien@mail.com').autor, ''); assert.equal(cleanBook('The Hero of Ages', 'Sanderson, Brandon').autor, 'Brandon Sanderson'); assert.equal(cleanBook('Good Omens', 'Neil Gaiman, Terry Pratchett').autor, 'Neil Gaiman, Terry Pratchett'); });

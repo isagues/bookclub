@@ -150,7 +150,14 @@ export async function posicion(cred, l) {
   const r = await pedir(cred, `${CDE}sidecar?${q(l)}`);
   if (r.status === 404) return null; // nunca abierto, o sin sincronizar
   if (!r.ok) throw new ErrorAmazon('posicion', r.status);
-  return ultimaPosicion((await r.json())?.payload?.records ?? []);
+  const c = await r.json(), p = ultimaPosicion(c?.payload?.records ?? []);
+  return p && { ...p, pistas: pistas(c, r.headers) };
+}
+// Para entender qué fechas manda Amazon: nombres de campos y valores que son fechas. Nada que identifique el libro.
+function pistas(c, h) {
+  const fechas = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([k, v]) => /time|date|modif/i.test(k) && ['string', 'number'].includes(typeof v)).map(([k, v]) => [k, String(v).slice(0, 40)]));
+  const regs = (c?.payload?.records ?? []).filter((x) => /most_recent_read|lpr/.test(x.type));
+  return { modificado: h.get('last-modified'), campos: [...new Set([c, c?.payload, ...regs].flatMap((o) => Object.keys(o ?? {})))].slice(0, 40), fechas: [fechas(c), fechas(c?.payload), ...regs.map((x) => ({ tipo: x.type, ...fechas(x) }))] };
 }
 const fechaDe = (x) => { const f = String(x ?? '').trim().replace(' ', 'T'); return Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(f) ? f : f + 'Z') || null; };
 // Amazon guarda la última posición (most_recent_read) y la más lejana (lpr). Vale la más nueva; a igual fecha, la última.

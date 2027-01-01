@@ -147,5 +147,6 @@ test('el selector ordena por última lectura, de a tandas y sin repreguntar', as
   const n = await admin(); amazon.vistos = []; let r = await n('libros'); assert.equal(amazon.vistos.length, 37); assert.equal(r.libros.length, 51); assert.equal(r.libros[0].titulo, 'Libro 20'); assert.equal(r.siguiente, 36);
   r = await n('libros', { desde: 36 }); assert.deepEqual(r.libros.slice(0, 2).map((l) => l.titulo).sort(), ['Libro 20', 'Libro 45']); assert.equal(r.siguiente, null);
   amazon.vistos = []; await n('libros'); assert.equal(amazon.vistos.length, 1); salto = 11 * 60000; amazon.cuentas.N['Libro 3'] = 10; amazon.vistos = []; r = await n('libros'); assert.equal(amazon.vistos.length, 37); assert.ok(r.libros.slice(0, 3).some((l) => l.titulo === 'Libro 3'));
+  salto += 11 * 60000; amazon.cuentas.N['Libro 20'] = 7000; r = await n('libros'); assert.equal(r.libros[0].titulo, 'Libro 20', 'se movió: es el último leído'); assert.ok(r.libros[0].leido > r.libros[1].leido);
   const id = (await n('inicio')).estado.yo.id; await n('desconectar'); assert.ok(!JSON.stringify(env.DB.todo('leidos')).includes(id));
 });

@@ -22,8 +22,13 @@ export function readGroup(me, others, margin = 5) {
   return next ? { type: 'behind', id: next.id, by: by(next) } : { type: 'even', by: 0 };
 }
 
-// Diccionarios y manuales que vienen con el Kindle.
-export const isReference = (titulo) => /\b(diccionario|dictionary|dictionnaire|dizionario|dicion[aá]rio|woordenboek|thesaurus|duden|zingarelli)\b|w[oö]rterbuch|kindle.*(user.?s guide|gu[ií]a del usuario)|(user.?s guide|gu[ií]a del usuario).*kindle/i.test(titulo);
+// Diccionarios y manuales que vienen con el Kindle, en los idiomas en que los manda.
+const REFERENCIA = [
+  /\b(diccionario|dictionary|dictionnaire|dizionario|dicion[aá]rio|woordenboek|thesaurus|duden|zingarelli|priberam|lexicon)\b|w[oö]rterbuch/i,
+  /shabd|\bci ?dian\b|\bzi ?dian\b|\bnigha?ntu\b|\bakara?dh?i\b|[词詞辞字][典書书]|大辞[泉林]|英和|和英|словар|قاموس|मराठी|शब्द/i,
+  /kindle.*(user.?s guide|gu[ií]a del usuario)|(user.?s guide|gu[ií]a del usuario).*kindle/i,
+];
+export const isReference = (titulo) => REFERENCIA.some((r) => r.test(titulo));
 
 // ---- mismo libro ----
 const sinExt = (s) => s.trim().replace(/\.(epub|pdf|docx?|mobi|azw3?)$/i, '');
@@ -32,15 +37,17 @@ const igualar = (s) => sinExt(s).toLowerCase().normalize('NFD').replace(/[\u0300
 // Si los dos traen algo distinto no se unen, para no mezclar tomos de una misma serie.
 const partes = (s) => sinExt(s).split(/[:([\])]|_ | (?:--?|–|—) /).map(igualar).filter((x) => x.length > 3);
 // ---- título y autor presentables ----
-// "Weir, Andy" queda "Andy Weir".
-export const flipName = (s) => { const x = s.split(',').map((y) => y.trim()); return x.length === 2 && x[0] && x[1] ? `${x[1]} ${x[0]}` : s.trim(); };
+// "Weir, Andy" queda "Andy Weir". Si los dos lados son nombres completos, son dos autores y no se toca.
+const nombresEn = (s) => s.split(/\s+/).filter((w) => !/^.\.?$/.test(w)).length;
+export const flipName = (s) => { const x = s.split(',').map((y) => y.trim()); return x.length === 2 && x[0] && x[1] && !(nombresEn(x[0]) > 1 && nombresEn(x[1]) > 1) ? `${x[1]} ${x[0]}` : s.trim(); };
 const palabras = (s) => igualar(s).split(' ').sort().join(' ');
 // Muchos libros llegan con el nombre del archivo: "Autor - Saga 03 - Título -- Autor -- Editorial, 2008 -- ...".
 // Saca lo que se reconoce como autor, saga o fuente. Si no queda nada, deja el original.
 export function cleanBook(titulo, autor = '') {
   const original = (titulo || '').trim(), tramos = sinExt(original).split(/\s+--\s+/);
   // El autor de adentro del archivo puede faltar o estar mal: para limpiar vale también el que figura en el nombre.
-  const dentro = /^(unknown|desconocido|an[oó]nimo|calibre)$/i.test((autor || '').trim()) ? '' : (autor || '').trim(), fuera = tramos.length > 2 ? flipName(tramos[1]) : '', quien = dentro || fuera;
+  // En lo que se mandó por mail, el "autor" es la dirección de quien lo mandó.
+  const dentro = /^(unknown|desconocido|an[oó]nimo|calibre)$|^\S+@\S+$/i.test((autor || '').trim()) ? '' : flipName(autor || ''), fuera = tramos.length > 2 ? flipName(tramos[1]) : '', quien = dentro || fuera;
   const nombres = [dentro, fuera].flatMap((q) => [q, ...q.split(/,\s|[;&]/)]).map(palabras).filter(Boolean);
   const esAutor = (s) => !!palabras(s) && nombres.includes(palabras(s));
   let t = tramos[0].replace(/_ /g, ': ').replace(/_/g, ' ').replace(/^\[[^\]]*\]\s*/, '');
