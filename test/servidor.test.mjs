@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PEM, amazon, d1 } from './apoyo.mjs';
+import { amazon, d1 } from './apoyo.mjs';
 import { leerLista, ultimaPosicion } from '../worker/amazon.js';
 const CLAVE = 'una-clave-bien-larga-de-prueba';
 let env, w;
@@ -88,15 +88,6 @@ test('entra en otro celu con un código de una vez, y cierra sesión', async () 
   assert.equal((await celu()('entrar', { codigo })).s, 404); await o('cerrar'); assert.equal((await o('inicio')).s, 401); assert.equal((await n('inicio')).s, 200);
   const v = (await n('celu')).codigo; salto = 16 * 60000; assert.equal((await celu()('entrar', { codigo: v })).s, 404, 'vence');
   const r = celu(); await r('entrar', { clave: CLAVE }); assert.equal((await r('inicio')).estado.yo.nombre, 'Nacho', 'la clave recupera la misma cuenta');
-});
-
-test('trae la conexión de habit con un código de una vez', async () => {
-  const n = await admin(), g = celu(), h = celu(), llave = (await import('node:crypto')).generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' });
-  await g('entrar', { codigo: (await n('agregar', { nombre: 'Guada' })).codigo }); const { codigo } = await g('traer');
-  assert.equal((await celu()('entrar', { codigo, nombre: 'X' })).s, 404, 'no sirve para entrar'); assert.equal((await h('codigo', { codigo })).s, 404);
-  assert.notEqual((await h('recibir', { codigo, adp: 'G', llave })).s, 200, 'una llave que no anda no se guarda'); assert.equal((await g('inicio')).estado.yo.conectado, false);
-  assert.equal((await h('recibir', { codigo, adp: 'G', llave: PEM })).listo, true); assert.equal((await g('inicio')).estado.yo.conectado, true);
-  assert.equal((await h('recibir', { codigo, adp: 'G', llave: PEM })).s, 404); assert.equal((await h('recibir', { codigo: 'AAAAAAAAAA', adp: 'G', llave: PEM })).s, 404);
 });
 
 test('links personales: agregar, reenviar y recuperar', async () => {

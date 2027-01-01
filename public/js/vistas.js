@@ -33,12 +33,10 @@ export function conectar(st) {
   if (c?.manual) {
     cuerpo = `<ol><li>${c.direccion ? `<a class="line ext" href="${esc(c.direccion)}" target="_blank" rel="noopener noreferrer">Abrir Amazon</a>` : 'Preparando…'}<br>Entrá con la cuenta de tu Kindle.</li><li>Vas a terminar en una página que dice que no existe. Es lo esperado: copiá su dirección completa.</li></ol>
       <form data-form="direccion"><div class="field"><label for="direccion">Pegala acá</label><textarea id="direccion" rows="4" required autocomplete="off" spellcheck="false">${esc(st.direccion)}</textarea></div>${cta(st, 'Conectar')}</form><div class="foot">${enlace('codigo', 'Usar un código')}</div>`;
-  } else if (c?.traer) {
-    cuerpo = `<p>En Hábitos, abrí <b>Lectura</b>, <b>Opciones</b>, <b>Pasar a Bookclub</b> y escribí este código:</p><p class="code">${esc(c.traer)}</p><p class="muted">Sirve una vez, durante 15 minutos. Al volver acá sigue solo.</p><div class="foot">${enlace('volver', 'Volver')}</div>`;
   } else if (c?.codigo) {
     cuerpo = `<p>Abrí la página de Amazon, entrá con la cuenta de tu Kindle y escribí este código:</p><p class="code" aria-label="Código ${esc(c.codigo.split('').join(' '))}">${esc(c.codigo)}</p>
       <a class="line ext" href="https://www.amazon.com/code" target="_blank" rel="noopener noreferrer">Abrir amazon.com/code</a><p class="muted">Esperando a Amazon… Al volver acá sigue solo.</p><div class="foot">${enlace('codigo', 'Otro código')}${enlace('manual', 'No me funciona')}</div>`;
-  } else cuerpo = `${IMPLICA}<button type="button" class="cta" data-act="codigo"${st.ocupado ? ' disabled' : ''}>${st.ocupado ? 'Un momento…' : 'Conectar'}</button><div class="foot">${enlace('manual', 'Conectar de otra forma')}${enlace('traer', 'Traer de Hábitos')}</div>`;
+  } else cuerpo = `${IMPLICA}<button type="button" class="cta" data-act="codigo"${st.ocupado ? ' disabled' : ''}>${st.ocupado ? 'Un momento…' : 'Conectar'}</button><div class="foot">${enlace('manual', 'Conectar de otra forma')}</div>`;
   return pagina(st, { titulo: 'Conectá tu Kindle', tab: 'cuenta' }, cuerpo);
 }
 

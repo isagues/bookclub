@@ -1,5 +1,4 @@
 // Protocolo no oficial de Kindle. Todo lo que habla con Amazon está acá. Solo lee: nunca escribe la posición.
-// Nació en la app habit.
 // Referencias: github.com/natedwhite/OpenWhisper, github.com/joaopcm/reading-api, github.com/mkb79/kindle, github.com/mkb79/audible-rs
 import { flipName } from '../public/js/logic.js';
 import { createHash, createPrivateKey, createSign, randomBytes } from 'node:crypto';

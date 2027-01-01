@@ -1,2 +1,2 @@
 { "name": "bookclub", "private": true, "type": "module",
-  "scripts": { "test": "node scripts/armar.mjs && node --test test/*.test.mjs", "dev": "npx wrangler dev" } }
+  "scripts": { "test": "node scripts/armar.mjs && node --test test/*.test.mjs", "local": "node scripts/local.mjs", "dev": "npx wrangler dev" } }

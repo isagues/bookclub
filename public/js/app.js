@@ -103,15 +103,6 @@ function esperar() {
     esperar();
   }, c.cada * 1000);
 }
-function esperarPase() {
-  clearTimeout(espera);
-  const c = st.conexion;
-  espera = setTimeout(async () => {
-    if (!c?.traer || st.conexion !== c) return;
-    try { if (!document.hidden && (await pedir('inicio')).estado.yo.conectado) { listo(); return dibujar(); } } catch { /* sigue probando */ }
-    esperarPase();
-  }, 4000);
-}
 function listo() { anotar(); st.conexion = null; const ls = st.datos.lecturas; ir(ls.length === 1 ? 'l/' + ls[0].id : ''); }
 
 async function linkDe(r) { await traerUsuarios(); const u = st.usuarios.find((x) => x.id === r.persona); st.invitacion = { para: r.persona, url: url(r.codigo), texto: `${u?.nombre}, este es tu link para entrar a Bookclub` }; }
@@ -123,8 +114,6 @@ const ACCIONES = {
   duenio: () => { st.duenio = !st.duenio; st.aviso = ''; dibujar(); },
   olvidar: () => { Object.assign(st, { invita: null, codigo: '' }); dibujar(); },
   codigo: () => hacer(async () => { st.conexion = null; const c = await pedir('conectar'); st.conexion = { codigo: c.codigo, cada: c.cada, vence: c.vence }; anotar(st.conexion); esperar(); }),
-  traer: () => hacer(async () => { anotar(); st.conexion = { traer: (await pedir('traer')).codigo }; esperarPase(); }),
-  volver: () => { st.conexion = null; dibujar(); },
   manual: () => hacer(async () => { anotar(); st.conexion = { manual: true, direccion: (await pedir('enlace')).direccion }; }),
   desconectar: () => hacer(async () => { await pedir('desconectar'); st.confirma = ''; }),
   actualizar: () => hacer(async () => { if ((await pedir('actualizar', { lectura: aca() })).reciente) st.aviso = 'Se actualizó recién. Probá en 2 minutos.'; }),
@@ -169,7 +158,7 @@ let mirado = 0;
 const mirar = () => { if (Date.now() - mirado < 30000 || st.ocupado) return; mirado = Date.now(); pedir('inicio').catch((e) => { if (e.error === 'entrar') olvidar(); else if (!st.datos) st.aviso = falla(e); }).then(() => { if (!st.ocupado) { if (!st.datos && st.sesion) { olvidarSesion(); } dibujar(); } }); };
 const olvidarSesion = () => { st.sesion = false; };
 addEventListener('hashchange', cambioRuta);
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (st.conexion?.codigo) esperar(); else if (st.conexion?.traer) esperarPase(); else if (st.datos) mirar(); navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (st.conexion?.codigo) esperar(); else if (st.datos) mirar(); navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); });
 addEventListener('online', () => { mirado = 0; mirar(); });
 
 const invitado = location.hash.startsWith('#i=');
