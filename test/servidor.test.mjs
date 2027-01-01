@@ -1,6 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PEM, amazon, d1 } from './apoyo.mjs';
+import { ultimaPosicion } from '../worker/amazon.js';
 const CLAVE = 'una-clave-bien-larga-de-prueba';
 let env, w;
 const real = Date.now; let salto = 0; Date.now = () => real() + salto;
@@ -112,4 +113,17 @@ test('links personales: agregar, reenviar y recuperar', async () => {
 test('una base de antes se actualiza sin perder a nadie', async () => {
   env.DB.correr("CREATE TABLE personas (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0, creada INTEGER NOT NULL); INSERT INTO personas VALUES ('A', 'Nacho', 1, 5); CREATE TABLE sesiones (huella TEXT PRIMARY KEY, persona TEXT NOT NULL, vence INTEGER NOT NULL); INSERT INTO sesiones VALUES ('h', 'A', 9999999999999)");
   const n = celu(); await n('entrar', { clave: CLAVE }); assert.equal((await n('inicio')).estado.yo.id, 'A'); assert.equal(env.DB.todo('personas')[0].entro, 5);
+});
+
+test('de los registros de Amazon toma el más nuevo, mirando también la modificación', () => {
+  const r = (type, location, creationTime, lastModificationTime) => ({ type: 'kindle.' + type, location, creationTime, lastModificationTime }), dia = (d) => Date.UTC(2026, 11, d);
+  let p = ultimaPosicion([r('most_recent_read', '10', '2026-12-02 00:00:00.0'), r('lpr', '90', '2026-12-31 00:00:00.0')]); assert.deepEqual([p.lugar, p.fecha], [90, dia(31)]);
+  p = ultimaPosicion([r('lpr', '90', '2026-12-20 00:00:00.0'), r('most_recent_read', '95', '2026-12-02 00:00:00.0', '2026-12-30T00:00:00Z')]); assert.deepEqual([p.lugar, p.fecha], [95, dia(30)]);
+  p = ultimaPosicion([r('lpr', '90'), r('most_recent_read', '40')]); assert.deepEqual([p.lugar, p.fecha], [40, null]); assert.equal(ultimaPosicion([r('highlight', '5')]), null);
+});
+test('si la posición se movió, la fecha es de ahora aunque Amazon diga otra', async () => {
+  const [n, id] = await conLectura(), vieja = Date.UTC(2026, 11, 31, 20); assert.equal((await ver(n)).miembros[0].fecha, vieja);
+  const g = await invitada(n, id, 'Guada', 'G'); salto = Math.max(0, vieja - real()) + 864e5; amazon.cuentas.N['Project Hail Mary'] = 95000; await n('actualizar', { lectura: id });
+  const f = (await ver(n)).miembros[0].fecha; assert.ok(f > vieja); salto += 10 * 60000; await n('actualizar', { lectura: id }); assert.equal((await ver(n)).miembros[0].fecha, f, 'quieto, no cambia');
+  const [a, b] = (await ver(g)).miembros; assert.equal(a.registros, undefined, 'el detalle es solo del propio'); assert.ok(b.registros);
 });

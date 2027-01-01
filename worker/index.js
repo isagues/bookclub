@@ -126,7 +126,7 @@ async function estado(env, yo) {
     if (!ls.has(f.id)) ls.set(f.id, { id: f.id, titulo: f.titulo, autor: f.autor, mia: f.creador === yo.id, portada: !!f.mime, cuando: 0, miembros: [] });
     const l = ls.get(f.id), a = f.avance ? JSON.parse(f.avance) : {};
     l.cuando = Math.max(l.cuando, f.cuando);
-    l.miembros.push({ id: f.persona, nombre: f.nombre, pct: a.pct ?? null, capitulo: a.capitulo ?? '', fecha: a.fecha ?? null, falla: !!a.falla, elegido: !!f.elegido, conectado: !!f.conectado, pausa: !!f.pausa });
+    l.miembros.push({ id: f.persona, nombre: f.nombre, pct: a.pct ?? null, capitulo: a.capitulo ?? '', fecha: a.fecha ?? null, falla: !!a.falla, elegido: !!f.elegido, conectado: !!f.conectado, pausa: !!f.pausa, ...(f.persona === yo.id && { registros: a.registros }) });
   }
   const nuevos = yo.admin ? (await uno(env, 'SELECT COUNT(*) AS n FROM personas WHERE id != ? AND entro > ?', yo.id, yo.miro ?? 0)).n : 0;
   return { nuevos, yo: { id: yo.id, nombre: yo.nombre, admin: !!yo.admin, rescate: yo.rescate ?? null, conectado: !!await uno(env, 'SELECT 1 FROM secretos WHERE k = ?', 'amazon:' + yo.id) }, lecturas: [...ls.values()] };
@@ -143,7 +143,9 @@ async function avanzar(env, m, cred) {
       const f = await uno(env, 'SELECT v FROM fichas WHERE persona = ? AND doc = ?', m.persona, doc.id);
       let g = f && JSON.parse(f.v);
       if (!g) { g = await amz.ficha(cred, doc); if (g.total) await hacer(env, 'INSERT OR REPLACE INTO fichas (persona, doc, v) VALUES (?, ?, ?)', m.persona, doc.id, JSON.stringify(g)); }
-      a = { pct: g.total ? Math.min(100, Math.max(0, p.lugar / g.total * 100)) : null, capitulo: g.toc.findLast(([d]) => d <= p.lugar)?.[1] ?? '', fecha: p.fecha };
+      // Si la posición cambió desde la vez pasada, leyó desde entonces, diga lo que diga la fecha de Amazon.
+      const cambio = antes.lugar !== undefined && antes.lugar !== p.lugar ? Date.now() : antes.cambio ?? 0;
+      a = { lugar: p.lugar, cambio, registros: p.registros, pct: g.total ? Math.min(100, Math.max(0, p.lugar / g.total * 100)) : null, capitulo: g.toc.findLast(([d]) => d <= p.lugar)?.[1] ?? '', fecha: Math.max(p.fecha ?? 0, cambio) || null };
     }
   } catch (e) { a = { ...antes, falla: e instanceof amz.ErrorAmazon ? e.message : e.name }; }
   await hacer(env, 'UPDATE miembros SET avance = ?, cuando = ? WHERE lectura = ? AND persona = ? AND doc = ?', JSON.stringify(a), Date.now(), m.lectura, m.persona, m.doc);

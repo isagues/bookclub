@@ -69,11 +69,11 @@ export function lecturas(st) {
     <div class="stack"><a class="line ext" href="#/nueva">Nueva lectura</a></div>${fin.length ? `<h2 class="area">Terminadas</h2><div>${fin.map(tarjeta).join('')}</div>` : ''}`);
 }
 
-const fecha = (f) => new Date(f).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const hora = (f) => { const d = new Date(f), dia = (x) => new Date(x).toDateString(), h = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }); return dia(f) === dia(Date.now()) ? `hoy a las ${h}` : dia(f) === dia(Date.now() - 864e5) ? `ayer a las ${h}` : `el ${d.getDate()}/${d.getMonth() + 1} a las ${h}`; };
+const leyo = (f) => (Date.now() - f < 1728e5 ? `leyó ${hora(f).replace(' a las', '')}` : `leyó el ${new Date(f).getDate()}/${new Date(f).getMonth() + 1}`);
 function persona(x) {
   const dice = !x.conectado ? 'Falta que conecte su Kindle' : !x.elegido ? 'Falta que elija su copia' : x.pct == null ? 'Sin avance sincronizado' : chapterName(x.capitulo);
-  return `<div class="reader${x.pausa ? ' paused' : ''}"><div class="sum"><b>${esc(x.nombre)}</b><b>${pct(x)}</b></div><i><b style="width:${x.pct ?? 0}%"></b></i><div class="sum muted"><span>${esc(dice)}${x.pausa ? ' · en pausa' : ''}${x.falla ? ' · no se pudo actualizar' : ''}</span><span>${x.fecha ? fecha(x.fecha) : ''}</span></div></div>`;
+  return `<div class="reader${x.pausa ? ' paused' : ''}"><div class="sum"><b>${esc(x.nombre)}</b><b>${pct(x)}</b></div><i><b style="width:${x.pct ?? 0}%"></b></i><div class="sum muted"><span>${esc(dice)}${x.pausa ? ' · en pausa' : ''}${x.falla ? ' · no se pudo actualizar' : ''}</span><span>${x.fecha ? leyo(x.fecha) : ''}</span></div></div>`;
 }
 export function lectura(st, id) {
   const l = st.datos.lecturas.find((x) => x.id === id), { yo } = st.datos;
@@ -82,7 +82,7 @@ export function lectura(st, id) {
   const inv = panel(st, id, `Mandale este link. Sirve una semana${yo.admin ? ' y para una sola cuenta nueva' : ', para quienes ya tienen cuenta'}.`);
   const puede = (x) => x === m || l.mia;
   const ops = st.opciones ? `<div class="stack">${l.miembros.filter(puede).map((x) => boton(st, 'pausar', x.pausa ? `${x === m ? 'Volver a leer' : `Esperar de nuevo a ${esc(x.nombre)}`}` : x === m ? 'Poner en pausa: que no me esperen' : `No esperar a ${esc(x.nombre)}`, ` data-id="${x.id}" data-v="${x.pausa ? '' : 1}"`)).join('')}
-      <a class="line ext" href="#/copia/${l.id}">Cambiar mi copia</a>${st.confirma ? `<p>${l.mia && st.confirma === 'borrar' ? 'Se borra para todos.' : 'Vas a dejar de ver esta lectura.'}</p>${boton(st, st.confirma, 'Sí, seguro')}` : `${boton(st, 'preguntar', 'Salir de la lectura', ' data-v="salir"')}${l.mia && otros.length ? boton(st, 'preguntar', 'Borrar la lectura', ' data-v="borrar"') : ''}`}</div>` : '';
+      <a class="line ext" href="#/copia/${l.id}">Cambiar mi copia</a>${boton(st, 'diagnostico', 'Copiar diagnóstico')}${st.confirma ? `<p>${l.mia && st.confirma === 'borrar' ? 'Se borra para todos.' : 'Vas a dejar de ver esta lectura.'}</p>${boton(st, st.confirma, 'Sí, seguro')}` : `${boton(st, 'preguntar', 'Salir de la lectura', ' data-v="salir"')}${l.mia && otros.length ? boton(st, 'preguntar', 'Borrar la lectura', ' data-v="borrar"') : ''}`}</div>` : '';
   const falta = !yo.conectado ? '<div class="stack"><a class="line ext" href="#/conectar">Conectar mi Kindle</a></div>' : !m.elegido ? `<div class="stack"><a class="line ext" href="#/copia/${l.id}">Elegir mi copia</a></div>` : '';
   return pagina(st, { titulo: l.titulo, sub: l.autor, tapa: portada(st, l, 'cover'), atras: true, tab: 'lecturas' }, `<div class="verdict"><h2>${esc(dice)}</h2>${detalle ? `<p>${esc(detalle)}</p>` : ''}</div>${falta}${[m, ...otros].map(persona).join('')}
     <div class="stack">${l.cuando ? `<p class="muted">Actualizado ${hora(l.cuando)}.</p>` : ''}${boton(st, 'actualizar', st.ocupado ? 'Actualizando…' : 'Actualizar')}</div>${inv}

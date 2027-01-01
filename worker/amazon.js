@@ -148,12 +148,17 @@ export async function posicion(cred, l) {
   const r = await pedir(cred, `${CDE}sidecar?${q(l)}`);
   if (r.status === 404) return null; // nunca abierto, o sin sincronizar
   if (!r.ok) throw new ErrorAmazon('posicion', r.status);
-  const regs = (await r.json())?.payload?.records ?? [];
-  const reg = regs.find((x) => x.type === 'kindle.most_recent_read') ?? regs.find((x) => x.type === 'kindle.lpr');
-  const lugar = Number(reg?.location);
-  if (!reg || !Number.isFinite(lugar)) return null;
-  const f = String(reg.creationTime ?? '').trim().replace(' ', 'T');
-  return { lugar, fecha: Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(f) ? f : f + 'Z') || null, clase: reg.type };
+  return ultimaPosicion((await r.json())?.payload?.records ?? []);
+}
+const fechaDe = (x) => { const f = String(x ?? '').trim().replace(' ', 'T'); return Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(f) ? f : f + 'Z') || null; };
+// Amazon guarda la última posición (most_recent_read) y la más lejana (lpr). Vale la más nueva; a igual fecha, la última.
+// creationTime puede ser de cuando se creó el registro: si hay una modificación posterior, es la que cuenta.
+export function ultimaPosicion(registros) {
+  const ps = registros.filter((x) => ['kindle.most_recent_read', 'kindle.lpr'].includes(x.type) && x.location != null && Number.isFinite(Number(x.location)))
+    .map((x) => ({ lugar: Number(x.location), clase: x.type.slice(7), creado: fechaDe(x.creationTime), cambiado: fechaDe(x.lastModificationTime) }))
+    .map((x) => ({ ...x, fecha: Math.max(x.creado ?? 0, x.cambiado ?? 0) || null }))
+    .sort((a, b) => (b.fecha ?? 0) - (a.fecha ?? 0) || (a.clase === 'most_recent_read' ? -1 : 1));
+  return ps.length ? { lugar: ps[0].lugar, fecha: ps[0].fecha, registros: ps } : null;
 }
 
 async function tramo(cred, l, desde, cuanto) {

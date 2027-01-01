@@ -115,6 +115,8 @@ const ACCIONES = {
   invitar: () => hacer(async () => { const l = aca(), titulo = st.datos.lecturas.find((x) => x.id === l)?.titulo; st.invitacion = { para: l, url: url((await pedir('invitar', { lectura: l })).codigo), texto: `Sumate a leer “${titulo}” en Bookclub` }; }),
   link: (d) => hacer(async () => { await linkDe(await pedir('link', { persona: d.id })); }),
   compartir: async () => { const t = { title: 'Bookclub', text: st.invitacion.texto, url: st.invitacion.url }; try { if (navigator.share) await navigator.share(paraCompartir(t)); else { await navigator.clipboard.writeText(t.url); st.aviso = 'Link copiado.'; } } catch (e) { if (e.name !== 'AbortError') st.aviso = 'No pude compartirlo. Copiá el link a mano.'; } dibujar(); },
+  // Lo que mandó Amazon sobre mi avance, sin el título.
+  diagnostico: async () => { const m = st.datos.lecturas.find((l) => l.id === aca()).miembros.find((x) => x.id === st.datos.yo.id), t = JSON.stringify({ pct: m.pct, fecha: m.fecha, registros: m.registros }); try { await navigator.clipboard.writeText(t); st.aviso = 'Diagnóstico copiado.'; } catch { st.aviso = t; } dibujar(); scrollTo(0, 0); },
   opciones: () => { st.opciones = !st.opciones; st.confirma = ''; dibujar(); },
   preguntar: (d) => { st.confirma = d.v; dibujar(); },
   pausar: (d) => hacer(() => pedir('pausar', { lectura: aca(), persona: d.id, pausa: !!d.v })),
