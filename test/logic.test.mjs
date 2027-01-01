@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chapterName, cleanBook, isDone, readGroup, sameBook } from '../public/js/logic.js';
+import { chapterName, cleanBook, isDone, isReference, readGroup, sameBook } from '../public/js/logic.js';
 const g = (me, ...o) => { const r = readGroup(me, o.map((pct, i) => ({ id: 'abc'[i], pct }))); return [r.type, r.id, r.by].filter((x) => x !== undefined).join(' '); };
 test('seguir o esperar entre varios', () => {
   assert.equal(g(10, 22), 'behind a 12'); assert.equal(g(10, 40, 22), 'behind b 12', 'hasta el que sigue, no el primero');
@@ -21,4 +21,9 @@ test('título y autor limpios', () => {
   for (const [a, b, c] of [['Andy Weir - Project Hail Mary.epub', 'Andy Weir', 'Project Hail Mary'], ['Project Hail Mary (Andy Weir) (z-lib.org)', 'Andy Weir', 'Project Hail Mary'], ['Project_Hail_Mary', '', 'Project Hail Mary'], ['Sapiens_ A Brief History', 'Yuval Noah Harari', 'Sapiens: A Brief History'], ['Good Omens by Neil Gaiman, Terry Pratchett', 'Neil Gaiman, Terry Pratchett', 'Good Omens'],
     ['1984', 'George Orwell', '1984'], ['Catch-22', 'Joseph Heller', 'Catch-22'], ['Fahrenheit 451', 'Ray Bradbury', 'Fahrenheit 451'], ['Stand by Me', 'Stephen King', 'Stand by Me'], ['Frankenstein (1818)', 'Mary Shelley', 'Frankenstein (1818)'], ['Frank Herbert', 'Frank Herbert', 'Frank Herbert'], ['Mistborn - El imperio final', 'Brandon Sanderson', 'Mistborn - El imperio final']]) assert.equal(cleanBook(a, b).titulo, c, a);
   assert.ok(sameBook(caos, 'Children of Dune')); assert.ok(sameBook('Children of Dune: A Novel', caos)); assert.ok(!sameBook(caos, 'Dune')); assert.ok(!sameBook(caos, caos.replace('03 - Children of Dune', '02 - Dune Messiah')));
+});
+
+test('diccionarios', () => {
+  for (const t of ['The New Oxford American Dictionary', 'Diccionario de la lengua española', 'Duden – Das Wörterbuch', 'Le Nouveau Dictionnaire', 'Kindle User’s Guide']) assert.ok(isReference(t), t);
+  for (const t of ['Children of Dune', 'Project Hail Mary', 'Guía del autoestopista galáctico']) assert.ok(!isReference(t), t);
 });

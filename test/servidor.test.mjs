@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PEM, amazon, d1 } from './apoyo.mjs';
-import { ultimaPosicion } from '../worker/amazon.js';
+import { leerLista, ultimaPosicion } from '../worker/amazon.js';
 const CLAVE = 'una-clave-bien-larga-de-prueba';
 let env, w;
 const real = Date.now; let salto = 0; Date.now = () => real() + salto;
@@ -134,4 +134,10 @@ test('muestra el título limpio y quien la creó lo puede corregir', async () =>
   const g = await invitada(n, lectura, 'Guada', 'G'); assert.equal((await ver(g)).miembros[1].elegido, true, 'encuentra su copia por el título limpio');
   assert.equal((await g('corregir', { lectura, titulo: 'X' })).s, 403); assert.equal((await n('corregir', { lectura, titulo: ' ' })).error, 'titulo');
   await n('corregir', { lectura, titulo: 'Autor - Tomo 1 - Final', autor: 'A. Weir' }); l = await ver(g); assert.deepEqual([l.titulo, l.autor], ['Autor - Tomo 1 - Final', 'A. Weir'], 'lo corregido se respeta tal cual');
+});
+
+test('los libros van del último sumado al primero', () => {
+  const m = (t, tipo, compra, pub) => `<meta_data><ASIN>${t}</ASIN><title>${t}</title><cde_contenttype>${tipo}</cde_contenttype>${compra ? `<purchase_date>${compra}</purchase_date>` : ''}${pub ? `<publication_date>${pub}</publication_date>` : ''}</meta_data>`;
+  const l = leerLista(m('sin fecha', 'EBOK', '', '2026-12-31T00:00:00+0000') + m('viejo', 'EBOK', '2020-01-01T00:00:00+0000', '2026-12-30T00:00:00+0000') + m('nuevo', 'PDOC', '2026-12-20T10:00:00+0000') + m('doc', 'PDOC', '', '2026-11-01T00:00:00+0000'));
+  assert.deepEqual(l.map((x) => x.titulo), ['nuevo', 'doc', 'viejo', 'sin fecha']); assert.equal(l[0].agregado, Date.UTC(2026, 11, 20, 10));
 });

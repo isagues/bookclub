@@ -1,5 +1,5 @@
 // Las pantallas: reciben el estado y devuelven el HTML.
-import { chapterName, cleanBook, isDone, readGroup } from './logic.js';
+import { chapterName, cleanBook, isDone, isReference, readGroup } from './logic.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const boton = (st, act, t, mas = '') => `<button type="button" class="line" data-act="${act}"${mas}${st.ocupado ? ' disabled' : ''}>${t}</button>`;
@@ -91,11 +91,16 @@ export function lectura(st, id) {
 
 // Elegir un libro de los propios: para una lectura nueva o para decir cuál es mi copia.
 export function elegir(st, lecturaId) {
-  const q = st.filtro.toLowerCase(), ls = st.libros?.filter((l) => !q || l.titulo.toLowerCase().includes(q) || l.autor.toLowerCase().includes(q));
-  return pagina(st, { titulo: lecturaId ? '¿Cuál es tu copia?' : '¿Qué van a leer?', atras: true, tab: 'lecturas' }, !ls ? `<p>${st.aviso ? '' : 'Buscando en tu Kindle…'}</p>` : `<div class="field"><label for="filtro">Buscar</label><input id="filtro" type="search" value="${esc(st.filtro)}" autocomplete="off"></div>
-    <div id="lista">${filas(st, ls)}</div>`);
+  return pagina(st, { titulo: lecturaId ? '¿Cuál es tu copia?' : '¿Qué van a leer?', atras: true, tab: 'lecturas' }, !st.libros ? `<p>${st.aviso ? '' : 'Buscando en tu Kindle…'}</p>` : `<div class="field"><label for="filtro">Buscar</label><input id="filtro" type="search" value="${esc(st.filtro)}" autocomplete="off"></div>
+    <div id="lista">${filas(st)}</div>`);
 }
-export const filas = (st, ls) => ls.slice(0, 60).map((x) => ({ id: x.id, ...cleanBook(x.titulo, x.autor) })).map((l) => `<button type="button" class="row" data-act="elegir" data-id="${esc(l.id)}"${st.ocupado ? ' disabled' : ''}><span class="h3">${esc(l.titulo)}</span>${l.autor ? `<span class="muted">${esc(l.autor)}</span>` : ''}</button>`).join('') || '<p>No encontré ese libro. Si lo mandaste recién, probá en unos minutos.</p>';
+// Del más nuevo al más viejo, como los manda el servidor. Los diccionarios salen solo si se los busca.
+const plano = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export function filas(st) {
+  const q = plano(st.filtro.trim()), ls = st.libros.map((x) => ({ ...x, ...cleanBook(x.titulo, x.autor), original: x.titulo })).filter((l) => (q ? plano(`${l.titulo} ${l.autor} ${l.original}`).includes(q) : !isReference(l.titulo)));
+  const año = new Date().getFullYear(), cuando = (f) => { const d = new Date(f); return `${d.getDate()}/${d.getMonth() + 1}${d.getFullYear() === año ? '' : `/${String(d.getFullYear()).slice(2)}`}`; };
+  return ls.slice(0, 60).map((l) => `<button type="button" class="row" data-act="elegir" data-id="${esc(l.id)}"${st.ocupado ? ' disabled' : ''}><span class="h3">${esc(l.titulo)}</span>${l.autor || l.agregado ? `<span class="sum muted"><span>${esc(l.autor)}</span><span>${l.agregado ? cuando(l.agregado) : ''}</span></span>` : ''}</button>`).join('') || `<p>${q ? 'No encontré ese libro.' : 'No hay libros en tu Kindle.'} Si lo mandaste recién, probá en unos minutos.</p>`;
+}
 
 export function cuenta(st) {
   const { yo } = st.datos, seguro = (que, t, aviso) => (st.confirma === que ? `<p>${aviso}</p>${boton(st, que, 'Sí, seguro')}` : boton(st, 'preguntar', t, ` data-v="${que}"`));

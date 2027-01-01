@@ -140,7 +140,7 @@ const FORMS = {
 };
 app.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACCIONES[b.dataset.act](b.dataset); });
 app.addEventListener('submit', (e) => { e.preventDefault(); FORMS[e.target.dataset.form](); });
-app.addEventListener('input', (e) => { if (e.target.id !== 'filtro') return; st.filtro = e.target.value; const q = st.filtro.toLowerCase(); document.getElementById('lista').innerHTML = V.filas(st, st.libros.filter((l) => (l.titulo + ' ' + l.autor).toLowerCase().includes(q))); });
+app.addEventListener('input', (e) => { if (e.target.id !== 'filtro') return; st.filtro = e.target.value; document.getElementById('lista').innerHTML = V.filas(st); });
 document.addEventListener('error', (e) => { const l = e.target.dataset?.lectura; if (l) { st.sinTapa.add(l); dibujar(); } }, true);
 
 // Trae lo del servidor sin frenar lo que se ve.

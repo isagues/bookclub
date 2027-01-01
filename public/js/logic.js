@@ -22,6 +22,9 @@ export function readGroup(me, others, margin = 5) {
   return next ? { type: 'behind', id: next.id, by: by(next) } : { type: 'even', by: 0 };
 }
 
+// Diccionarios y manuales que vienen con el Kindle.
+export const isReference = (titulo) => /\b(diccionario|dictionary|dictionnaire|dizionario|dicion[aá]rio|woordenboek|thesaurus|duden|zingarelli)\b|w[oö]rterbuch|kindle.*(user.?s guide|gu[ií]a del usuario)|(user.?s guide|gu[ií]a del usuario).*kindle/i.test(titulo);
+
 // ---- mismo libro ----
 const sinExt = (s) => s.trim().replace(/\.(epub|pdf|docx?|mobi|azw3?)$/i, '');
 const igualar = (s) => sinExt(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

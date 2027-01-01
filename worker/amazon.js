@@ -132,9 +132,10 @@ export function leerLista(xml) {
   for (const [, m] of xml.matchAll(/<meta_data\b[^>]*>([\s\S]*?)<\/meta_data>/g)) {
     const campo = (n) => { const x = m.match(new RegExp(`<${n}\\b[^>]*>([\\s\\S]*?)</${n}>`)); return x ? limpiar(x[1]) : ''; };
     const tipo = campo('cde_contenttype'), id = campo('ASIN'), titulo = campo('title');
-    if ((tipo === 'PDOC' || tipo === 'EBOK') && id && titulo) libros.push({ id, tipo, titulo, autor: campo('author'), agregado: campo('purchase_date') || campo('publication_date') });
+    if ((tipo === 'PDOC' || tipo === 'EBOK') && id && titulo) libros.push({ id, tipo, titulo, autor: campo('author'), // La de publicación es de cuando salió el libro: solo orienta en los documentos propios.
+      agregado: fechaDe(campo('purchase_date')) ?? (tipo === 'PDOC' ? fechaDe(campo('publication_date')) : null) });
   }
-  return libros.sort((a, b) => (Date.parse(b.agregado) || 0) - (Date.parse(a.agregado) || 0));
+  return libros.sort((a, b) => (b.agregado ?? 0) - (a.agregado ?? 0));
 }
 
 export async function biblioteca(cred) {

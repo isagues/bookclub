@@ -255,7 +255,7 @@ const acciones = {
   },
   async traer(env, yo) { return { codigo: await nuevoCodigo(env, 'traer', yo.id, null, false, 15 * MIN) }; },
   async desconectar(env, yo) { await desconectar(env, yo.id); await hacer(env, 'UPDATE miembros SET doc = NULL, avance = NULL, cuando = 0 WHERE persona = ?', yo.id); },
-  async libros(env, yo) { return { libros: (await amz.biblioteca(await pedirCredencial(env, yo))).slice(0, 300).map(({ id, titulo, autor }) => ({ id, titulo, autor })) }; },
+  async libros(env, yo) { return { libros: (await amz.biblioteca(await pedirCredencial(env, yo))).slice(0, 300).map(({ id, titulo, autor, agregado }) => ({ id, titulo, autor, agregado })) }; },
   async crear(env, yo, d) {
     if ((await uno(env, 'SELECT COUNT(*) AS n FROM miembros WHERE persona = ?', yo.id)).n >= MAX_LECTURAS) throw new Falla('muchas');
     const cred = await pedirCredencial(env, yo), doc = (await amz.biblioteca(cred)).find((l) => l.id === d.doc);
