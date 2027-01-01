@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chapterName, cleanBook, isDone, isReference, readGroup, sameBook } from '../public/js/logic.js';
+import { chapterName, chapterShort, chapters, cleanBook, goalPct, isDone, isReference, reached, readGoal, readGroup, sameBook } from '../public/js/logic.js';
 const g = (me, ...o) => { const r = readGroup(me, o.map((pct, i) => ({ id: 'abc'[i], pct }))); return [r.type, r.id, r.by].filter((x) => x !== undefined).join(' '); };
 test('seguir o esperar entre varios', () => {
   assert.equal(g(10, 22), 'behind a 12'); assert.equal(g(10, 40, 22), 'behind b 12', 'hasta el que sigue, no el primero');
@@ -29,3 +29,13 @@ test('diccionarios', () => {
 });
 
 test('autor presentable en el selector', () => { assert.equal(cleanBook('cover', 'alguien@mail.com').autor, ''); assert.equal(cleanBook('The Hero of Ages', 'Sanderson, Brandon').autor, 'Brandon Sanderson'); assert.equal(cleanBook('Good Omens', 'Neil Gaiman, Terry Pratchett').autor, 'Neil Gaiman, Terry Pratchett'); });
+
+test('capítulos y metas', () => {
+  for (const [a, b] of [['11', 'Capítulo 11'], ['Chapter 11: The End', 'Capítulo 11'], ['12. La nave', 'Capítulo 12'], ['xiv', ''], ['XIV', 'Capítulo XIV'], ['Parte 2: La caída', 'Parte 2'], ['Part II', 'Parte II'], ['Prologue', 'Prólogo'], ['Epílogo', 'Epílogo'], ['Muere Juan', ''], ['2 años después', ''], ['1984', ''], ['', '']]) assert.equal(chapterShort(a), b, a);
+  const f = { total: 1000, toc: [[0, 'Tapa'], [0, '1'], [100, '2'], [300, '3'], [500, 'La nave'], [985, 'Notas']] }, c = chapters(f);
+  assert.deepEqual(c.map((x) => [x.nombre, x.hasta]), [['1', 10], ['2', 30], ['3', 50]], 'lo que termina pasado el 98% es el final'); assert.deepEqual(chapters({ total: null, toc: [] }), []);
+  assert.equal(goalPct({ pct: 33, nombre: 'Chapter 2' }, f), 30, 'el mismo capítulo en otra copia'); assert.equal(goalPct({ pct: 80, nombre: '2' }, f), 80, 'muy lejos: es otro'); assert.equal(goalPct({ pct: 33, nombre: 'Otro' }, f), 33); assert.equal(goalPct({ pct: 33 }, undefined), 33);
+  assert.ok(reached(44.6, 45) && !reached(44.4, 45) && reached(44.1, 45, 250000) && !reached(null, 45) && reached(98, 100) && !reached(97, 100));
+  const g = (me, ...o) => { const r = readGoal({ llego: me }, o.map((pct, i) => ({ id: i, pct, llego: pct >= 45 }))); return [r.type, r.faltan?.map((x) => x.pct).join(), r.sin?.length].join(' '); };
+  assert.equal(g(false, 90), 'go  '); assert.equal(g(true, 41, 30, 50), 'reached 30,41 0'); assert.equal(g(true, 50), 'all  0'); assert.equal(g(true, null), 'reached  1'); assert.equal(g(true), 'solo  0');
+});

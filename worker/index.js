@@ -1,7 +1,7 @@
 // La app se sirve desde dist/. Acá están el ingreso, las lecturas y lo que se actualiza solo.
 import * as amz from './amazon.js';
 import { MINIMO, azar, cifrar, codigo, descifrar, huella, iguales, limpiarCodigo } from './cripto.js';
-import { DONE, cleanBook, isReference, sameBook } from '../public/js/logic.js';
+import { DONE, chapters, cleanBook, goalPct, isReference, reached, sameBook } from '../public/js/logic.js';
 
 const MIN = 60000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SEGUIDO = 2 * MIN; // Actualizar no vuelve a consultar a Amazon antes de esto
@@ -32,7 +32,9 @@ async function preparar(db) {
   await db.batch(TABLAS.map((q) => db.prepare(q)));
   const hay = new Set((await db.prepare('PRAGMA table_info(personas)').all()).results.map((c) => c.name));
   if (!(await db.prepare('PRAGMA table_info(leidos)').all()).results.some((c) => c.name === 'lugar')) await db.prepare('ALTER TABLE leidos ADD COLUMN lugar INTEGER').run();
-  if (!(await db.prepare('PRAGMA table_info(lecturas)').all()).results.some((c) => c.name === 'corregido')) await db.prepare('ALTER TABLE lecturas ADD COLUMN corregido INTEGER').run();
+  const deLecturas = new Set((await db.prepare('PRAGMA table_info(lecturas)').all()).results.map((c) => c.name));
+  if (!deLecturas.has('corregido')) await db.prepare('ALTER TABLE lecturas ADD COLUMN corregido INTEGER').run();
+  if (!deLecturas.has('meta')) await db.prepare('ALTER TABLE lecturas ADD COLUMN meta TEXT').run(); // {pct, nombre, quien}: hasta dónde leen
   if (hay.has('rescate')) return;
   for (const c of ['entro', 'visto', 'miro', 'rescate']) if (!hay.has(c)) await db.prepare(`ALTER TABLE personas ADD COLUMN ${c} INTEGER`).run();
   await db.prepare('UPDATE personas SET entro = creada WHERE entro IS NULL AND id IN (SELECT persona FROM sesiones)').run();
@@ -126,20 +128,33 @@ async function esMiembro(env, yo, lectura) {
 }
 // Todo lo que ve una persona: solo sus lecturas. Sale de la base, sin consultar a Amazon.
 async function estado(env, yo) {
-  const filas = await todos(env, `SELECT l.id, l.titulo, l.autor, l.creador, l.creada, l.mime, l.corregido, m.persona, p.nombre, m.doc IS NOT NULL AS elegido, m.avance, m.cuando, m.pausa, s.k IS NOT NULL AS conectado
+  const filas = await todos(env, `SELECT l.id, l.titulo, l.autor, l.creador, l.creada, l.mime, l.corregido, l.meta, m.persona, p.nombre, m.doc IS NOT NULL AS elegido, m.avance, m.cuando, m.pausa, s.k IS NOT NULL AS conectado
     FROM miembros yo JOIN lecturas l ON l.id = yo.lectura JOIN miembros m ON m.lectura = l.id JOIN personas p ON p.id = m.persona LEFT JOIN secretos s ON s.k = 'amazon:' || m.persona
     WHERE yo.persona = ? ORDER BY l.creada DESC, m.desde`, yo.id);
+  // El largo y los capítulos de cada copia, solo donde hay una meta para ubicar.
+  const fichas = new Map(filas.some((f) => f.meta) ? (await todos(env, `SELECT m.lectura, m.persona, f.v FROM miembros yo JOIN lecturas l ON l.id = yo.lectura JOIN miembros m ON m.lectura = l.id JOIN fichas f ON f.persona = m.persona AND f.doc = json_extract(m.doc, '$.id')
+    WHERE yo.persona = ? AND l.meta IS NOT NULL`, yo.id)).map((f) => [f.lectura + f.persona, JSON.parse(f.v)]) : []);
   const ls = new Map();
   for (const f of filas) {
-    if (!ls.has(f.id)) ls.set(f.id, { id: f.id, ...presentar(f), mia: f.creador === yo.id, portada: !!f.mime, cuando: 0, miembros: [] });
+    const meta = f.meta ? JSON.parse(f.meta) : null;
+    if (!ls.has(f.id)) ls.set(f.id, { id: f.id, ...presentar(f), mia: f.creador === yo.id, portada: !!f.mime, cuando: 0, meta: meta && { nombre: meta.nombre ?? '', fin: meta.pct >= 100, de: filas.find((x) => x.id === f.id && x.persona === meta.quien)?.nombre ?? '' }, miembros: [] });
     const l = ls.get(f.id), a = f.avance ? JSON.parse(f.avance) : {};
     l.cuando = Math.max(l.cuando, f.cuando);
-    l.miembros.push({ id: f.persona, nombre: f.nombre, pct: a.pct ?? null, capitulo: a.capitulo ?? '', fecha: a.fecha ?? null, falla: !!a.falla, elegido: !!f.elegido, conectado: !!f.conectado, pausa: !!f.pausa, ...(f.persona === yo.id && { registros: a.registros, pistas: a.pistas }) });
+    const ficha = fichas.get(f.id + f.persona), hasta = meta && goalPct(meta, ficha);
+    l.miembros.push({ id: f.persona, nombre: f.nombre, pct: a.pct ?? null, capitulo: a.capitulo ?? '', fecha: a.fecha ?? null, falla: !!a.falla, elegido: !!f.elegido, conectado: !!f.conectado, pausa: !!f.pausa, ...(meta && { meta: hasta, llego: reached(a.pct, hasta, ficha?.total) }), ...(f.persona === yo.id && { registros: a.registros, pistas: a.pistas }) });
   }
   const nuevos = yo.admin ? (await uno(env, 'SELECT COUNT(*) AS n FROM personas WHERE id != ? AND entro > ?', yo.id, yo.miro ?? 0)).n : 0;
   return { nuevos, yo: { id: yo.id, nombre: yo.nombre, admin: !!yo.admin, rescate: yo.rescate ?? null, conectado: !!await uno(env, 'SELECT 1 FROM secretos WHERE k = ?', 'amazon:' + yo.id) }, lecturas: [...ls.values()] };
 }
 
+// El largo y los capítulos de una copia. Con `indice`, si la otra vez no salió el índice lo intenta de nuevo.
+async function fichaDe(env, persona, doc, cred, indice = false) {
+  const f = await uno(env, 'SELECT v FROM fichas WHERE persona = ? AND doc = ?', persona, doc.id), v = f && JSON.parse(f.v);
+  if (v && (!indice || v.toc.length)) return v;
+  const g = await amz.ficha(cred, doc);
+  if (g.total) await hacer(env, 'INSERT OR REPLACE INTO fichas (persona, doc, v) VALUES (?, ?, ?)', persona, doc.id, JSON.stringify(g));
+  return g.total || !v ? g : v;
+}
 // Por dónde va alguien en su copia. Si falla, queda lo último que se supo.
 async function avanzar(env, m, cred) {
   const doc = JSON.parse(m.doc), antes = m.avance ? JSON.parse(m.avance) : {};
@@ -148,9 +163,7 @@ async function avanzar(env, m, cred) {
     const p = await amz.posicion(cred, doc);
     if (!p) a = {};
     else {
-      const f = await uno(env, 'SELECT v FROM fichas WHERE persona = ? AND doc = ?', m.persona, doc.id);
-      let g = f && JSON.parse(f.v);
-      if (!g) { g = await amz.ficha(cred, doc); if (g.total) await hacer(env, 'INSERT OR REPLACE INTO fichas (persona, doc, v) VALUES (?, ?, ?)', m.persona, doc.id, JSON.stringify(g)); }
+      const g = await fichaDe(env, m.persona, doc, cred);
       // Si la posición cambió desde la vez pasada, leyó desde entonces, diga lo que diga la fecha de Amazon.
       const cambio = antes.lugar !== undefined && antes.lugar !== p.lugar ? Date.now() : antes.cambio ?? 0;
       a = { lugar: p.lugar, cambio, registros: p.registros, pistas: p.pistas, pct: g.total ? Math.min(100, Math.max(0, p.lugar / g.total * 100)) : null, capitulo: g.toc.findLast(([d]) => d <= p.lugar)?.[1] ?? '', fecha: Math.max(p.fecha ?? 0, cambio) || null };
@@ -207,6 +220,7 @@ async function borrarLectura(env, id) {
 }
 async function salir(env, lectura, persona) {
   await hacer(env, 'DELETE FROM miembros WHERE lectura = ? AND persona = ?', lectura, persona);
+  await hacer(env, "UPDATE lecturas SET meta = json_remove(meta, '$.quien') WHERE id = ? AND json_extract(meta, '$.quien') = ?", lectura, persona);
   const otro = await uno(env, 'SELECT persona FROM miembros WHERE lectura = ? ORDER BY desde LIMIT 1', lectura);
   if (!otro) return borrarLectura(env, lectura);
   await hacer(env, 'UPDATE lecturas SET creador = ? WHERE id = ? AND creador = ?', otro.persona, lectura, persona);
@@ -303,6 +317,22 @@ const acciones = {
     if (!titulo) throw new Falla('titulo');
     await hacer(env, 'UPDATE lecturas SET titulo = ?, autor = ?, corregido = 1 WHERE id = ?', titulo, limpio(d.autor, 120), d.lectura);
   },
+  // Los capítulos de la copia propia, con sus porcentajes. Sin índice, lista vacía: se elige un porcentaje.
+  async capitulos(env, yo, d) { return { capitulos: await misCapitulos(env, yo, d.lectura) }; },
+  // La pone cualquiera de la lectura: un capítulo de su copia, un porcentaje (100 es el final) o nada para sacarla.
+  async meta(env, yo, d) {
+    await esMiembro(env, yo, d.lectura);
+    let meta = null;
+    if (Number.isInteger(d.capitulo)) {
+      const c = (await misCapitulos(env, yo, d.lectura))[d.capitulo];
+      if (!c) throw new Falla('capitulo', 404);
+      meta = { pct: c.hasta, nombre: c.nombre, quien: yo.id };
+    } else if (d.pct != null) {
+      if (!(d.pct >= 1 && d.pct <= 100)) throw new Falla('pedido');
+      meta = { pct: Number(d.pct), quien: yo.id };
+    }
+    await hacer(env, 'UPDATE lecturas SET meta = ? WHERE id = ?', meta && JSON.stringify(meta), d.lectura);
+  },
   async actualizar(env, yo, d) {
     await esMiembro(env, yo, d.lectura);
     const filas = await todos(env, 'SELECT * FROM miembros WHERE lectura = ? AND doc IS NOT NULL ORDER BY cuando', d.lectura);
@@ -362,6 +392,11 @@ const acciones = {
   },
   cerrar: async (env, yo, d, pedido) => { await hacer(env, 'DELETE FROM sesiones WHERE huella = ?', await huella(pedido.headers.get('cookie').match(/sesion=([\w-]+)/)[1])); return { borrada: true }; },
 };
+async function misCapitulos(env, yo, lectura) {
+  const m = await esMiembro(env, yo, lectura);
+  if (!m.doc) throw new Falla('copia', 409);
+  return chapters(await fichaDe(env, yo.id, JSON.parse(m.doc), await pedirCredencial(env, yo), true));
+}
 async function conectado(env, yo, cred) {
   await desconectar(env, yo.id);
   await secreto.guardar(env, 'amazon:' + yo.id, cred);

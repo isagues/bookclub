@@ -24,11 +24,16 @@ h2{font-size:23px;line-height:1.12;font-weight:800;font-stretch:88%;overflow-wra
 .muted{color:var(--mut);font-size:14px}.error{font-weight:700}.error:empty{display:none}
 .verdict{margin-top:22px}.verdict h2{font-size:38px;line-height:1.02;font-stretch:85%}.verdict p{margin-top:8px;font-size:18px;font-weight:500;overflow-wrap:anywhere}
 .row .sum{gap:12px}.sum{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.sum>:last-child{flex:none}
-.reader{margin-top:22px}.reader>.sum:first-child{font-size:20px}.reader>i{display:block;height:14px;border-radius:7px;background:var(--soft);overflow:hidden;margin:6px 0}.reader>i b{display:block;height:100%;background:var(--ink)}
+.reader{margin-top:22px}.reader>.sum:first-child{font-size:20px}.reader>i{display:block;height:14px;border-radius:7px;background:var(--soft);position:relative;margin:6px 0}.reader>i b{display:block;height:100%;border-radius:7px;background:var(--ink)}
+.reader em,.goal>i{width:9px;height:28px;border-radius:4px;background:var(--yel);border:2px solid var(--ink)}.reader em{position:absolute;top:-7px;margin-left:-4px}
+.goal{display:flex;align-items:center;gap:12px;margin-top:22px;padding:8px 14px;border-radius:12px;background:var(--soft)}.goal>i{flex:none}.goal p{flex:1}.goal p>*{display:block}.goal .link{display:flex;align-items:center}
 .paused>.sum:first-child{color:var(--mut)}.paused>i b{background:#9090aa}
 .card{display:flex;align-items:center;gap:14px;padding:14px 0;text-decoration:none;border-top:2px dashed var(--line)}.card:first-child{border-top:0}
 .thumb{flex:none;width:52px;height:78px;border-radius:5px;object-fit:cover;background:var(--soft)}.grow{flex:1;display:flex;flex-direction:column;gap:3px}
 .row{display:block;width:100%;min-height:60px;padding:14px 0;border:0;border-top:2px dashed var(--line);background:none;text-align:left}.row:first-child{border-top:0}
+.chaps{margin:12px -12px 0}.chap{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 12px;border:0;border-radius:12px;background:none;text-align:left;font-size:18px}.chap>span:first-child{flex:1}.chap>b{flex:none}.chap span>b{display:block;font-weight:800;font-stretch:88%;line-height:1.2;overflow-wrap:anywhere}.chap small{display:block;font-size:14px}
+.read{color:var(--mut)}.read span>b{font-weight:500}.here{background:var(--soft)}.chap[aria-pressed=true]{background:var(--ink);color:#fff}.chap .tag{background:#fff;color:var(--ink)}
+.sticky{position:sticky;bottom:0;margin:auto -24px -20px;padding:12px 24px calc(14px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;font-weight:500}.sticky .sum{align-items:center}.sticky>.link{text-align:center}
 .cta{min-height:54px;border:0;border-radius:27px;background:var(--ink);color:#fff;font-size:18px;font-weight:700;padding:8px 18px;width:100%}
 .line{min-height:46px;border-radius:23px;border:2px solid var(--ink);background:#fff;color:var(--ink);font-weight:700;padding:6px 16px}
 .ext{display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
@@ -45,4 +50,4 @@ h2{font-size:23px;line-height:1.12;font-weight:800;font-stretch:88%;overflow-wra
 input,textarea,select{width:100%;border:2px solid var(--ink);border-radius:12px;background:#fff;padding:0 14px;height:50px;font-size:17px;font-weight:600}textarea{height:auto;padding:12px 14px;font-size:16px;font-weight:400;resize:vertical}
 nav{position:sticky;bottom:0;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav a{flex:1;height:60px;border-top:4px solid transparent;display:flex;align-items:center;justify-content:center;color:var(--mut);font-weight:500;text-decoration:none}nav [aria-current]{border-color:var(--ink);color:var(--ink);font-weight:800}
-@media(max-width:359px){main,header{padding-left:16px;padding-right:16px}h1,.verdict h2{font-size:34px}}
+@media(max-width:359px){main,header{padding-left:16px;padding-right:16px}.sticky{margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px}h1,.verdict h2{font-size:34px}}

@@ -3,13 +3,13 @@ import * as V from './vistas.js';
 
 const app = document.getElementById('app'), GUARDADO = 'bookclub.estado';
 const leer = () => { try { return JSON.parse(localStorage.getItem(GUARDADO)); } catch { return null; } };
-const LIMPIO = { aviso: '', opciones: false, corrige: false, confirma: '', invitacion: null, celu: '', conexion: null, filtro: '', cuantos: 40, siguiente: null };
+const LIMPIO = { aviso: '', opciones: false, corrige: false, confirma: '', invitacion: null, celu: '', conexion: null, filtro: '', cuantos: 40, siguiente: null, caps: null, meta: '', titulos: false };
 const st = { ...LIMPIO, datos: leer(), sesion: true, ocupado: false, sinRed: false, duenio: false, nombre: '', direccion: '', invita: null, codigo: '', libros: null, usuarios: null, sinTapa: new Set() };
 
 const AVISOS = {
   'sin-clave': 'Falta cargar el secreto CLAVE en Cloudflare, de 20 caracteres o más.', clave: 'Esa clave no es correcta.', codigo: 'Ese código no existe, ya se usó o venció.', nombre: 'Escribí tu nombre.',
   'sin-cuenta': 'Esa invitación es para quienes ya tienen cuenta.', vencido: 'Ese ingreso venció. Empezá de nuevo.', direccion: 'Esa dirección no trae el código de Amazon. Copiala completa.',
-  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', titulo: 'Escribí el título.', repetido: 'Ya hay alguien con ese nombre. Reenviale su link o usá otro nombre.', persona: 'Esa persona ya no está.', red: 'No hay conexión. Probá de nuevo.', servidor: 'El servidor no está respondiendo bien. Puede ser la publicación en Cloudflare.',
+  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', titulo: 'Escribí el título.', repetido: 'Ya hay alguien con ese nombre. Reenviale su link o usá otro nombre.', persona: 'Esa persona ya no está.', copia: 'Primero elegí tu copia del libro.', capitulo: 'Ese capítulo ya no está. Elegí de nuevo.', red: 'No hay conexión. Probá de nuevo.', servidor: 'El servidor no está respondiendo bien. Puede ser la publicación en Cloudflare.',
 };
 const falla = (e) => AVISOS[e.error] || (e.error === 'amazon' ? `Amazon no respondió bien (${[e.paso, e.estado, e.detalle].filter(Boolean).join(', ')}).` : `Algo falló (${e.detalle || e.error || 'sin detalle'}).`);
 
@@ -40,6 +40,7 @@ function html() {
   if (r === 'conectar') return V.conectar(st);
   if (r === 'l') return V.lectura(st, id);
   if (r === 'nueva' || r === 'copia') return V.elegir(st, id);
+  if (r === 'meta') return V.meta(st, id);
   if (r === 'usuarios' && st.datos.yo.admin) return V.usuarios(st);
   return r === 'cuenta' ? V.cuenta(st) : V.lecturas(st);
 }
@@ -53,7 +54,7 @@ function dibujar() {
   if (f) document.getElementById(f)?.focus({ preventScroll: true });
 }
 function cambioRuta() {
-  const [r] = ruta();
+  const [r, id] = ruta();
   if (r.startsWith('i=')) { // invitación: el código va después del #, así no llega a ningún registro
     st.codigo = r.slice(2); history.replaceState(null, '', '#/'); abrirInvitacion(); return;
   }
@@ -61,8 +62,16 @@ function cambioRuta() {
   dibujar(); scrollTo(0, 0);
   if (!st.datos) return;
   if (r === 'nueva' || r === 'copia') { st.libros = null; dibujar(); hacer(() => traerLibros(0)); }
+  if (r === 'meta') hacer(() => traerCapitulos(id));
   if (r === 'usuarios' && st.datos.yo.admin) traerUsuarios().then(dibujar, (e) => { st.aviso = falla(e); dibujar(); });
 }
+async function traerCapitulos(id) {
+  const { capitulos } = await pedir('capitulos', { lectura: id }), l = st.datos.lecturas.find((x) => x.id === id);
+  if (ruta()[1] !== id || !l) return;
+  Object.assign(st, { caps: capitulos, meta: V.metaInicial(l, st.datos.yo.id, capitulos) }); dibujar();
+  document.querySelector('.chap[aria-pressed=true]')?.scrollIntoView({ block: 'center' });
+}
+const ponerMeta = (d) => hacer(async () => { const l = aca(); await pedir('meta', { lectura: l, ...d }); location.replace('#/l/' + l); });
 async function traerLibros(desde) { const r = await pedir('libros', { desde }); Object.assign(st, { libros: r.libros, siguiente: r.siguiente }); }
 // Los marca como vistos, así que el número de la pestaña se va.
 async function traerUsuarios() { st.usuarios = (await pedir('usuarios')).usuarios; if (st.datos) st.datos.nuevos = 0; }
@@ -119,6 +128,10 @@ const ACCIONES = {
   // Lo que mandó Amazon sobre mi avance, sin el título.
   diagnostico: async () => { const m = st.datos.lecturas.find((l) => l.id === aca()).miembros.find((x) => x.id === st.datos.yo.id), t = JSON.stringify({ pct: m.pct, fecha: m.fecha, registros: m.registros, pistas: m.pistas }); try { await navigator.clipboard.writeText(t); st.aviso = 'Diagnóstico copiado.'; } catch { st.aviso = t; } dibujar(); scrollTo(0, 0); },
   mas: () => { st.cuantos += 40; if (st.siguiente == null || st.filtro.trim()) return dibujar(); return hacer(() => traerLibros(st.siguiente)); },
+  marcar: (d) => { st.meta = d.id; dibujar(); app.querySelector(`[data-id="${d.id}"]`)?.focus({ preventScroll: true }); },
+  titulos: () => { st.titulos = true; dibujar(); },
+  ponermeta: () => ponerMeta(st.meta[0] === 'c' ? { capitulo: Number(st.meta.slice(1)) } : { pct: Number(st.meta.slice(1)) }),
+  sinmeta: () => ponerMeta({}),
   corregir: () => { st.corrige = true; dibujar(); },
   opciones: () => { st.opciones = !st.opciones; st.corrige = false; st.confirma = ''; dibujar(); },
   preguntar: (d) => { st.confirma = d.v; dibujar(); },

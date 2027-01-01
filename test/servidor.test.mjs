@@ -150,3 +150,16 @@ test('el selector ordena por última lectura, de a tandas y sin repreguntar', as
   salto += 11 * 60000; amazon.cuentas.N['Libro 20'] = 7000; r = await n('libros'); assert.equal(r.libros[0].titulo, 'Libro 20', 'se movió: es el último leído'); assert.ok(r.libros[0].leido > r.libros[1].leido);
   const id = (await n('inicio')).estado.yo.id; await n('desconectar'); assert.ok(!JSON.stringify(env.DB.todo('leidos')).includes(id));
 });
+
+test('metas: las pone cualquiera de la lectura, con los capítulos de su copia', async () => {
+  const [n, id] = await conLectura(), g = await invitada(n, id, 'Guada', 'G'), x = await invitada(n, (await n('crear', { doc: await idDe(n, 'Dune') })).lectura, 'Tobi');
+  const l = async (c) => (await c('inicio')).estado.lecturas.find((y) => y.id === id);
+  assert.equal((await l(n)).meta, null); for (const a of ['capitulos', 'meta']) assert.equal((await x(a, { lectura: id, capitulo: 0, pct: 50 })).s, 404, a);
+  const { capitulos } = await g('capitulos', { lectura: id }); assert.deepEqual(capitulos.map((c) => [c.nombre, Math.round(c.hasta)]), [['1', 35]]);
+  amazon.vistos = []; await g('meta', { lectura: id, capitulo: 0 }); assert.equal(amazon.vistos.length, 0, 'el índice ya estaba guardado');
+  let y = await l(n); assert.deepEqual(y.meta, { nombre: '1', fin: false, de: 'Guada' }); assert.ok(y.miembros.every((m) => m.llego && Math.round(m.meta) === 35));
+  await n('meta', { lectura: id, pct: 50 }); y = await l(g); assert.deepEqual(y.miembros.map((m) => [m.nombre, m.meta, m.llego]), [['Nacho', 50, false], ['Guada', 50, true]]); assert.equal(y.meta.de, 'Nacho');
+  assert.equal((await n('meta', { lectura: id, capitulo: 7 })).error, 'capitulo'); assert.equal((await n('meta', { lectura: id, pct: 'x' })).error, 'pedido'); assert.equal((await n('meta', { lectura: id, pct: 500 })).error, 'pedido');
+  await n('meta', { lectura: id, pct: 100 }); assert.equal((await l(n)).meta.fin, true); await n('salir', { lectura: id }); assert.equal((await l(g)).meta.de, '', 'si se va, la meta queda sin su nombre');
+  await g('meta', { lectura: id }); assert.equal((await l(g)).meta, null); assert.equal((await l(g)).miembros[0].llego, undefined);
+});

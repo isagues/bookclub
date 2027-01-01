@@ -22,6 +22,36 @@ export function readGroup(me, others, margin = 5) {
   return next ? { type: 'behind', id: next.id, by: by(next) } : { type: 'even', by: 0 };
 }
 
+// ---- metas: hasta dónde leen ----
+// Lo que se puede decir de un capítulo sin contar nada: su número, o si es el prólogo. Vacío si solo tiene un título.
+const SUELTOS = [[/^pr[oó]log(o|ue)\b/i, 'Prólogo'], [/^ep[ií]log(o|ue)\b/i, 'Epílogo'], [/^introducci?[oó]n\b/i, 'Introducción']];
+export function chapterShort(s) {
+  const t = (s || '').trim(), n = t.match(/^(?:cap[ií]tulo|chapter)\s+(\d{1,3}|[IVXLC]+)\b/i) ?? t.match(/^(\d{1,3}|[IVXLC]+)\s*(?:[.:)–—-]|$)/), p = t.match(/^part[e]?\s+(\d{1,3}|[IVXLC]+)\b/i);
+  return n ? `Capítulo ${n[1].toUpperCase()}` : p ? `Parte ${p[1].toUpperCase()}` : SUELTOS.find(([r]) => r.test(t))?.[1] ?? '';
+}
+// Los capítulos de una copia, con el porcentaje donde empieza y donde termina cada uno.
+// Los que terminan pasado el 98% no están: eso es "hasta el final".
+export function chapters({ total, toc } = {}) {
+  if (!total || !toc) return [];
+  return toc.map(([d, nombre], i) => ({ nombre, desde: d / total * 100, hasta: Math.min(100, (toc[i + 1]?.[0] ?? total) / total * 100) })).filter((c) => c.hasta > c.desde && c.hasta < DONE);
+}
+// El mismo capítulo en otra copia: por número o título, el más cercano. Si queda lejos, es otro.
+const clave = (s) => chapterShort(s) || igualar(s || '');
+export function findChapter(caps, nombre, hasta) {
+  const k = clave(nombre), c = k && caps.filter((x) => clave(x.nombre) === k).sort((a, b) => Math.abs(a.hasta - hasta) - Math.abs(b.hasta - hasta))[0];
+  return c && Math.abs(c.hasta - hasta) <= 15 ? c : null;
+}
+// Dónde cae la meta en la copia de cada uno.
+export const goalPct = (meta, ficha) => (meta.nombre && findChapter(chapters(ficha), meta.nombre, meta.pct)?.hasta) || meta.pct;
+// El Kindle guarda dónde empieza la página: en la última del capítulo falta un poco para el que sigue.
+export const reached = (pct, meta, total) => pct != null && (isDone(pct) || pct >= meta - Math.min(1.5, Math.max(0.5, total ? 2500 / total * 100 : 0)));
+// Con meta no corre el margen: se sigue hasta la meta y ahí se espera al resto.
+export function readGoal(me, others) {
+  if (!me.llego) return { type: 'go' };
+  const faltan = others.filter((o) => !o.llego);
+  return { type: !others.length ? 'solo' : faltan.length ? 'reached' : 'all', faltan: faltan.filter((o) => o.pct != null).sort((a, b) => a.pct - b.pct), sin: faltan.filter((o) => o.pct == null) };
+}
+
 // Diccionarios y manuales que vienen con el Kindle, en los idiomas en que los manda.
 const REFERENCIA = [
   /\b(diccionario|dictionary|dictionnaire|dizionario|dicion[aá]rio|woordenboek|thesaurus|duden|zingarelli|priberam|lexicon)\b|w[oö]rterbuch/i,
