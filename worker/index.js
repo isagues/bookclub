@@ -63,7 +63,7 @@ const publicas = {
   // Qué invitación es, para mostrarla antes de entrar.
   async codigo(env, d) {
     const c = await buscarCodigo(env, d.codigo);
-    if (!c) throw new Falla('codigo', 404);
+    if (!c || c.tipo === 'traer') throw new Falla('codigo', 404);
     const p = await uno(env, 'SELECT nombre FROM personas WHERE id = ?', c.persona), l = c.lectura && await uno(env, 'SELECT titulo FROM lecturas WHERE id = ?', c.lectura);
     return json({ tipo: c.tipo, de: p?.nombre ?? '', titulo: l?.titulo ?? '', cuentas: !!c.cuentas });
   },
@@ -74,7 +74,7 @@ const publicas = {
       return abrirSesion(env, a?.id ?? await crearPersona(env, nombreDe(d.nombre), true));
     }
     const c = await buscarCodigo(env, d.codigo);
-    if (!c) throw new Falla('codigo', 404);
+    if (!c || c.tipo === 'traer') throw new Falla('codigo', 404);
     if (c.tipo === 'celu') { await hacer(env, 'DELETE FROM codigos WHERE huella = ?', c.huella); return abrirSesion(env, c.persona); }
     if (!c.cuentas) throw new Falla('sin-cuenta', 403);
     const nombre = nombreDe(d.nombre), b = await hacer(env, 'DELETE FROM codigos WHERE huella = ?', c.huella);
@@ -82,6 +82,17 @@ const publicas = {
     const id = await crearPersona(env, nombre, false);
     if (c.lectura) await sumar(env, c.lectura, id);
     return abrirSesion(env, id);
+  },
+  // Lo llama el servidor de habit, con un código que la persona pidió acá: trae su conexión de Amazon.
+  async recibir(env, d) {
+    const c = await buscarCodigo(env, d.codigo);
+    if (!c || c.tipo !== 'traer') throw new Falla('codigo', 404);
+    if (typeof d.adp !== 'string' || typeof d.llave !== 'string' || d.adp.length + d.llave.length > 20000) throw new Falla('pedido');
+    const cred = { adp: d.adp, llave: d.llave }, yo = await uno(env, 'SELECT * FROM personas WHERE id = ?', c.persona);
+    await amz.biblioteca(cred); // que ande, antes de reemplazar nada
+    const b = await hacer(env, 'DELETE FROM codigos WHERE huella = ?', c.huella);
+    if (!yo || !b.meta.changes) throw new Falla('codigo', 404);
+    return json(await conectado(env, yo, cred));
   },
 };
 
@@ -216,6 +227,7 @@ const acciones = {
     await secreto.borrar(env, k); // sirve una sola vez
     return conectado(env, yo, await amz.registrar(r, c));
   },
+  async traer(env, yo) { return { codigo: await nuevoCodigo(env, 'traer', yo.id, null, false, 15 * MIN) }; },
   async desconectar(env, yo) { await desconectar(env, yo.id); await hacer(env, 'UPDATE miembros SET doc = NULL, avance = NULL, cuando = 0 WHERE persona = ?', yo.id); },
   async libros(env, yo) { return { libros: (await amz.biblioteca(await pedirCredencial(env, yo))).slice(0, 300).map(({ id, titulo, autor }) => ({ id, titulo, autor })) }; },
   async crear(env, yo, d) {

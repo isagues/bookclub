@@ -7,7 +7,7 @@ export function d1() {
   return { prepare: (q) => s(q), batch: async (l) => { for (const x of l) await x.run(); }, todo: (t) => db.prepare('SELECT * FROM ' + t).all(), correr: (q) => db.exec(q) };
 }
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const PEM = privateKey.export({ type: 'pkcs1', format: 'pem' });
+export const PEM = privateKey.export({ type: 'pkcs1', format: 'pem' });
 // Un libro de 200.000 bytes con portada, autor y dos capítulos: "1" desde 50 y "2" desde 69888.
 export function libro() {
   const b = Buffer.alloc(90000), x = 448, u = (v, p) => b.writeUInt32BE(v, p);
