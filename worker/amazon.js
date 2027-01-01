@@ -1,6 +1,7 @@
 // Protocolo no oficial de Kindle. Todo lo que habla con Amazon está acá. Solo lee: nunca escribe la posición.
 // Nació en la app habit.
 // Referencias: github.com/natedwhite/OpenWhisper, github.com/joaopcm/reading-api, github.com/mkb79/kindle, github.com/mkb79/audible-rs
+import { flipName } from '../public/js/logic.js';
 import { createHash, createPrivateKey, createSign, randomBytes } from 'node:crypto';
 
 const TIPO = 'AGZZ1ST63LKBW';
@@ -218,11 +219,16 @@ function extra(c, tipo) {
   return v === 0xffffffff ? null : v;
 }
 
-// Quién lo escribió, según el archivo. "Weir, Andy" queda "Andy Weir".
-export async function autor(cred, l) {
+// Título y autor según el archivo: el título actualizado (EXTH 503) o el nombre completo de la cabecera.
+export async function datosLibro(cred, l) {
   const { cab } = await abrir(cred, l);
-  const nombre = (s) => { const x = s.split(',').map((y) => y.trim()); return x.length === 2 && x[1] ? `${x[1]} ${x[0]}` : s; };
-  return cab ? [...new Set(datos(cab, 100).flatMap((b) => b.toString('utf8').replace(/\p{Cc}/gu, '').split(/[;&]/)).map((s) => s.trim()).filter(Boolean).map(nombre))].slice(0, 3).join(', ').slice(0, 120) : '';
+  if (!cab) return { titulo: '', autor: '' };
+  const limpio = (b) => b.toString('utf8').replace(/\p{Cc}/gu, '').trim(), ini = cab.readUInt32BE(84), n = cab.readUInt32BE(88);
+  const titulo = limpio(datos(cab, 503)[0] ?? (n < 1000 && ini + n <= cab.length ? cab.subarray(ini, ini + n) : Buffer.alloc(0)));
+  return { titulo: titulo.slice(0, 200), autor: autorDe(cab) };
+}
+function autorDe(cab) {
+  return [...new Set(datos(cab, 100).flatMap((b) => b.toString('utf8').replace(/\p{Cc}/gu, '').split(/[;&]/)).map((s) => s.trim()).filter(Boolean).map(flipName))].slice(0, 3).join(', ').slice(0, 120);
 }
 
 // La portada que trae el archivo, o null si no tiene. La base guarda hasta 2 MB por dato, por eso el tope.

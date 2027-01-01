@@ -3,13 +3,13 @@ import * as V from './vistas.js';
 
 const app = document.getElementById('app'), GUARDADO = 'bookclub.estado';
 const leer = () => { try { return JSON.parse(localStorage.getItem(GUARDADO)); } catch { return null; } };
-const LIMPIO = { aviso: '', opciones: false, confirma: '', invitacion: null, celu: '', conexion: null, filtro: '' };
+const LIMPIO = { aviso: '', opciones: false, corrige: false, confirma: '', invitacion: null, celu: '', conexion: null, filtro: '' };
 const st = { ...LIMPIO, datos: leer(), sesion: true, ocupado: false, sinRed: false, duenio: false, nombre: '', direccion: '', invita: null, codigo: '', libros: null, usuarios: null, sinTapa: new Set() };
 
 const AVISOS = {
   'sin-clave': 'Falta cargar el secreto CLAVE en Cloudflare, de 20 caracteres o más.', clave: 'Esa clave no es correcta.', codigo: 'Ese código no existe, ya se usó o venció.', nombre: 'Escribí tu nombre.',
   'sin-cuenta': 'Esa invitación es para quienes ya tienen cuenta.', vencido: 'Ese ingreso venció. Empezá de nuevo.', direccion: 'Esa dirección no trae el código de Amazon. Copiala completa.',
-  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', repetido: 'Ya hay alguien con ese nombre. Reenviale su link o usá otro nombre.', persona: 'Esa persona ya no está.', red: 'No hay conexión. Probá de nuevo.', servidor: 'El servidor no está respondiendo bien. Puede ser la publicación en Cloudflare.',
+  cifrado: 'Cambió la clave de Cloudflare. Volvé a conectar tu Kindle.', libro: 'Ese libro ya no está en tu Kindle.', llena: 'Esa lectura ya está completa.', muchas: 'Tenés demasiadas lecturas. Salí de alguna.', lectura: 'Esa lectura ya no está.', permiso: 'No podés hacer eso.', titulo: 'Escribí el título.', repetido: 'Ya hay alguien con ese nombre. Reenviale su link o usá otro nombre.', persona: 'Esa persona ya no está.', red: 'No hay conexión. Probá de nuevo.', servidor: 'El servidor no está respondiendo bien. Puede ser la publicación en Cloudflare.',
 };
 const falla = (e) => AVISOS[e.error] || (e.error === 'amazon' ? `Amazon no respondió bien (${[e.paso, e.estado, e.detalle].filter(Boolean).join(', ')}).` : `Algo falló (${e.detalle || e.error || 'sin detalle'}).`);
 
@@ -117,7 +117,8 @@ const ACCIONES = {
   compartir: async () => { const t = { title: 'Bookclub', text: st.invitacion.texto, url: st.invitacion.url }; try { if (navigator.share) await navigator.share(paraCompartir(t)); else { await navigator.clipboard.writeText(t.url); st.aviso = 'Link copiado.'; } } catch (e) { if (e.name !== 'AbortError') st.aviso = 'No pude compartirlo. Copiá el link a mano.'; } dibujar(); },
   // Lo que mandó Amazon sobre mi avance, sin el título.
   diagnostico: async () => { const m = st.datos.lecturas.find((l) => l.id === aca()).miembros.find((x) => x.id === st.datos.yo.id), t = JSON.stringify({ pct: m.pct, fecha: m.fecha, registros: m.registros }); try { await navigator.clipboard.writeText(t); st.aviso = 'Diagnóstico copiado.'; } catch { st.aviso = t; } dibujar(); scrollTo(0, 0); },
-  opciones: () => { st.opciones = !st.opciones; st.confirma = ''; dibujar(); },
+  corregir: () => { st.corrige = true; dibujar(); },
+  opciones: () => { st.opciones = !st.opciones; st.corrige = false; st.confirma = ''; dibujar(); },
   preguntar: (d) => { st.confirma = d.v; dibujar(); },
   pausar: (d) => hacer(() => pedir('pausar', { lectura: aca(), persona: d.id, pausa: !!d.v })),
   salir: () => hacer(async () => { await pedir('salir', { lectura: aca() }); ir(''); }),
@@ -134,6 +135,7 @@ const FORMS = {
   buscar: () => { st.codigo = valor('codigo'); return hacer(async () => { st.invita = await pedir('codigo', { codigo: st.codigo }); }); },
   codigo: () => { st.nombre = valor('nombre'); return hacer(async () => { await pedir('entrar', { codigo: st.codigo, nombre: st.nombre }); await entro(); }); },
   agregar: () => { const nombre = valor('nuevo'), lectura = document.getElementById('sumar')?.value || undefined; return hacer(async () => { const r = await pedir('agregar', { nombre, lectura }); document.getElementById('nuevo').value = ''; await linkDe(r); }); },
+  corregir: () => { const d = { lectura: aca(), titulo: valor('titulo'), autor: valor('autor') }; return hacer(async () => { await pedir('corregir', d); Object.assign(st, { corrige: false, opciones: false }); scrollTo(0, 0); }); },
   direccion: () => { st.direccion = valor('direccion'); return hacer(async () => { await pedir('terminar', { direccion: st.direccion }); st.direccion = ''; listo(); }); },
 };
 app.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACCIONES[b.dataset.act](b.dataset); });

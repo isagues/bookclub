@@ -13,6 +13,7 @@ header{padding:calc(20px + env(safe-area-inset-top)) 24px 24px}
 .top{display:flex;justify-content:space-between;align-items:center;min-height:44px;margin:-10px 0 4px;font-weight:600}
 .back{width:44px;height:44px;margin-left:-12px;display:flex;align-items:center;justify-content:center}
 h1{font-size:38px;line-height:1.02;font-weight:800;font-stretch:85%;overflow-wrap:anywhere}header p{margin-top:6px;font-size:17px;font-weight:500;overflow-wrap:anywhere}
+h1.long{font-size:27px;line-height:1.1;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}.fix{margin:8px 0 12px}
 .covered{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:16px;align-items:center}.covered .top{grid-column:1/-1}
 .cover{width:76px;height:114px;border-radius:6px;object-fit:cover;background:#fff}
 main{flex:1;background:#fff;border-radius:22px 22px 0 0;padding:4px 24px 20px;display:flex;flex-direction:column}

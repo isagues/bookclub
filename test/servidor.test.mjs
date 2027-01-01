@@ -127,3 +127,11 @@ test('si la posición se movió, la fecha es de ahora aunque Amazon diga otra', 
   const f = (await ver(n)).miembros[0].fecha; assert.ok(f > vieja); salto += 10 * 60000; await n('actualizar', { lectura: id }); assert.equal((await ver(n)).miembros[0].fecha, f, 'quieto, no cambia');
   const [a, b] = (await ver(g)).miembros; assert.equal(a.registros, undefined, 'el detalle es solo del propio'); assert.ok(b.registros);
 });
+
+test('muestra el título limpio y quien la creó lo puede corregir', async () => {
+  const caos = 'Weir, Andy - Saga 03 - El libro -- Weir, Andy -- Editorial, 2008'; amazon.cuentas.N[caos] = 5000; amazon.cuentas.G['El libro'] = 9000;
+  const n = await admin(), { lectura } = await n('crear', { doc: await idDe(n, caos) }); let l = await ver(n); assert.deepEqual([l.titulo, l.autor], ['El libro', 'Andy Weir']);
+  const g = await invitada(n, lectura, 'Guada', 'G'); assert.equal((await ver(g)).miembros[1].elegido, true, 'encuentra su copia por el título limpio');
+  assert.equal((await g('corregir', { lectura, titulo: 'X' })).s, 403); assert.equal((await n('corregir', { lectura, titulo: ' ' })).error, 'titulo');
+  await n('corregir', { lectura, titulo: 'Autor - Tomo 1 - Final', autor: 'A. Weir' }); l = await ver(g); assert.deepEqual([l.titulo, l.autor], ['Autor - Tomo 1 - Final', 'A. Weir'], 'lo corregido se respeta tal cual');
+});

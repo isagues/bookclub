@@ -1,5 +1,5 @@
 // Las pantallas: reciben el estado y devuelven el HTML.
-import { chapterName, isDone, readGroup } from './logic.js';
+import { chapterName, cleanBook, isDone, readGroup } from './logic.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const boton = (st, act, t, mas = '') => `<button type="button" class="line" data-act="${act}"${mas}${st.ocupado ? ' disabled' : ''}>${t}</button>`;
@@ -11,7 +11,7 @@ const ATRAS = '<a class="back" href="#/" aria-label="Volver"><svg width="24" hei
 function pagina(st, { titulo, sub = '', tapa = '', atras = false, tab = '' }, cuerpo) {
   const nav = tab ? `<nav aria-label="Secciones">${[['', 'Lecturas'], ...(st.datos.yo.admin ? [['usuarios', `Usuarios${st.datos.nuevos ? ` <span class="dot" aria-label="${st.datos.nuevos} nuevos">${st.datos.nuevos}</span>` : ''}`]] : []), ['cuenta', 'Mi cuenta']].map(([r, t]) => `<a href="#/${r}"${r === tab || (tab === 'lecturas' && !r) ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>` : '';
   const arriba = atras || st.sinRed ? `<div class="top">${atras ? ATRAS : '<span></span>'}${st.sinRed ? '<span>Sin conexión</span>' : ''}</div>` : '';
-  return `<div class="screen"><header class="${tapa ? 'covered' : ''}">${arriba}${tapa}<div><h1>${esc(titulo)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div></header><main><p class="error" role="status">${esc(st.aviso)}</p>${cuerpo}</main>${nav}</div>`;
+  return `<div class="screen"><header class="${tapa ? 'covered' : ''}">${arriba}${tapa}<div><h1${titulo.length > 45 ? ' class="long"' : ''}>${esc(titulo)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div></header><main><p class="error" role="status">${esc(st.aviso)}</p>${cuerpo}</main>${nav}</div>`;
 }
 const portada = (st, l, cls) => (l.portada && !st.sinTapa.has(l.id) ? `<img class="${cls}" data-lectura="${l.id}" src="/api/portada?id=${encodeURIComponent(l.id)}" alt="">` : '');
 
@@ -82,7 +82,7 @@ export function lectura(st, id) {
   const inv = panel(st, id, `Mandale este link. Sirve una semana${yo.admin ? ' y para una sola cuenta nueva' : ', para quienes ya tienen cuenta'}.`);
   const puede = (x) => x === m || l.mia;
   const ops = st.opciones ? `<div class="stack">${l.miembros.filter(puede).map((x) => boton(st, 'pausar', x.pausa ? `${x === m ? 'Volver a leer' : `Esperar de nuevo a ${esc(x.nombre)}`}` : x === m ? 'Poner en pausa: que no me esperen' : `No esperar a ${esc(x.nombre)}`, ` data-id="${x.id}" data-v="${x.pausa ? '' : 1}"`)).join('')}
-      <a class="line ext" href="#/copia/${l.id}">Cambiar mi copia</a>${boton(st, 'diagnostico', 'Copiar diagnóstico')}${st.confirma ? `<p>${l.mia && st.confirma === 'borrar' ? 'Se borra para todos.' : 'Vas a dejar de ver esta lectura.'}</p>${boton(st, st.confirma, 'Sí, seguro')}` : `${boton(st, 'preguntar', 'Salir de la lectura', ' data-v="salir"')}${l.mia && otros.length ? boton(st, 'preguntar', 'Borrar la lectura', ' data-v="borrar"') : ''}`}</div>` : '';
+      <a class="line ext" href="#/copia/${l.id}">Cambiar mi copia</a>${l.mia ? (st.corrige ? `<form class="fix" data-form="corregir">${campo('titulo', 'Título', l.titulo, 'required maxlength="200" autocomplete="off"')}${campo('autor', 'Autor', l.autor, 'maxlength="120" autocomplete="off"')}${cta(st, 'Guardar')}</form>` : boton(st, 'corregir', 'Corregir título y autor')) : ''}${boton(st, 'diagnostico', 'Copiar diagnóstico')}${st.confirma ? `<p>${l.mia && st.confirma === 'borrar' ? 'Se borra para todos.' : 'Vas a dejar de ver esta lectura.'}</p>${boton(st, st.confirma, 'Sí, seguro')}` : `${boton(st, 'preguntar', 'Salir de la lectura', ' data-v="salir"')}${l.mia && otros.length ? boton(st, 'preguntar', 'Borrar la lectura', ' data-v="borrar"') : ''}`}</div>` : '';
   const falta = !yo.conectado ? '<div class="stack"><a class="line ext" href="#/conectar">Conectar mi Kindle</a></div>' : !m.elegido ? `<div class="stack"><a class="line ext" href="#/copia/${l.id}">Elegir mi copia</a></div>` : '';
   return pagina(st, { titulo: l.titulo, sub: l.autor, tapa: portada(st, l, 'cover'), atras: true, tab: 'lecturas' }, `<div class="verdict"><h2>${esc(dice)}</h2>${detalle ? `<p>${esc(detalle)}</p>` : ''}</div>${falta}${[m, ...otros].map(persona).join('')}
     <div class="stack">${l.cuando ? `<p class="muted">Actualizado ${hora(l.cuando)}.</p>` : ''}${boton(st, 'actualizar', st.ocupado ? 'Actualizando…' : 'Actualizar')}</div>${inv}
@@ -95,7 +95,7 @@ export function elegir(st, lecturaId) {
   return pagina(st, { titulo: lecturaId ? '¿Cuál es tu copia?' : '¿Qué van a leer?', atras: true, tab: 'lecturas' }, !ls ? `<p>${st.aviso ? '' : 'Buscando en tu Kindle…'}</p>` : `<div class="field"><label for="filtro">Buscar</label><input id="filtro" type="search" value="${esc(st.filtro)}" autocomplete="off"></div>
     <div id="lista">${filas(st, ls)}</div>`);
 }
-export const filas = (st, ls) => ls.slice(0, 60).map((l) => `<button type="button" class="row" data-act="elegir" data-id="${esc(l.id)}"${st.ocupado ? ' disabled' : ''}><span class="h3">${esc(l.titulo)}</span>${l.autor ? `<span class="muted">${esc(l.autor)}</span>` : ''}</button>`).join('') || '<p>No encontré ese libro. Si lo mandaste recién, probá en unos minutos.</p>';
+export const filas = (st, ls) => ls.slice(0, 60).map((x) => ({ id: x.id, ...cleanBook(x.titulo, x.autor) })).map((l) => `<button type="button" class="row" data-act="elegir" data-id="${esc(l.id)}"${st.ocupado ? ' disabled' : ''}><span class="h3">${esc(l.titulo)}</span>${l.autor ? `<span class="muted">${esc(l.autor)}</span>` : ''}</button>`).join('') || '<p>No encontré ese libro. Si lo mandaste recién, probá en unos minutos.</p>';
 
 export function cuenta(st) {
   const { yo } = st.datos, seguro = (que, t, aviso) => (st.confirma === que ? `<p>${aviso}</p>${boton(st, que, 'Sí, seguro')}` : boton(st, 'preguntar', t, ` data-v="${que}"`));

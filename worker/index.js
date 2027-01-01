@@ -1,7 +1,7 @@
 // La app se sirve desde dist/. Acá están el ingreso, las lecturas y lo que se actualiza solo.
 import * as amz from './amazon.js';
 import { MINIMO, azar, cifrar, codigo, descifrar, huella, iguales, limpiarCodigo } from './cripto.js';
-import { DONE, sameBook } from '../public/js/logic.js';
+import { DONE, cleanBook, sameBook } from '../public/js/logic.js';
 
 const MIN = 60000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SEGUIDO = 2 * MIN; // Actualizar no vuelve a consultar a Amazon antes de esto
@@ -27,6 +27,7 @@ let lista;
 async function preparar(db) {
   await db.batch(TABLAS.map((q) => db.prepare(q)));
   const hay = new Set((await db.prepare('PRAGMA table_info(personas)').all()).results.map((c) => c.name));
+  if (!(await db.prepare('PRAGMA table_info(lecturas)').all()).results.some((c) => c.name === 'corregido')) await db.prepare('ALTER TABLE lecturas ADD COLUMN corregido INTEGER').run();
   if (hay.has('rescate')) return;
   for (const c of ['entro', 'visto', 'miro', 'rescate']) if (!hay.has(c)) await db.prepare(`ALTER TABLE personas ADD COLUMN ${c} INTEGER`).run();
   await db.prepare('UPDATE personas SET entro = creada WHERE entro IS NULL AND id IN (SELECT persona FROM sesiones)').run();
@@ -73,8 +74,8 @@ const publicas = {
   async codigo(env, d) {
     const c = await buscarCodigo(env, d.codigo);
     if (!c || c.tipo === 'traer') throw new Falla('codigo', 404);
-    const p = await uno(env, 'SELECT nombre FROM personas WHERE id = ?', c.persona), l = c.lectura && await uno(env, 'SELECT titulo FROM lecturas WHERE id = ?', c.lectura);
-    return json({ tipo: c.tipo, de: p?.nombre ?? '', titulo: l?.titulo ?? '', cuentas: !!c.cuentas });
+    const p = await uno(env, 'SELECT nombre FROM personas WHERE id = ?', c.persona), l = c.lectura && await uno(env, 'SELECT titulo, autor, corregido FROM lecturas WHERE id = ?', c.lectura);
+    return json({ tipo: c.tipo, de: p?.nombre ?? '', titulo: l ? presentar(l).titulo : '', cuentas: !!c.cuentas });
   },
   async entrar(env, d) {
     if (d.clave !== undefined) { // quien administra: la primera vez crea su cuenta, después es la forma de recuperarla
@@ -106,6 +107,8 @@ const publicas = {
 };
 
 // ---- lecturas ----
+// Se guarda el nombre con el que llegó y se muestra limpio, salvo que alguien lo haya corregido.
+const presentar = (l) => (l.corregido ? { titulo: l.titulo, autor: l.autor } : cleanBook(l.titulo, l.autor));
 async function sumar(env, lectura, persona) {
   if (!await uno(env, 'SELECT 1 FROM lecturas WHERE id = ?', lectura)) throw new Falla('lectura', 404);
   if ((await uno(env, 'SELECT COUNT(*) AS n FROM miembros WHERE lectura = ?', lectura)).n >= MAX_MIEMBROS) throw new Falla('llena');
@@ -118,12 +121,12 @@ async function esMiembro(env, yo, lectura) {
 }
 // Todo lo que ve una persona: solo sus lecturas. Sale de la base, sin consultar a Amazon.
 async function estado(env, yo) {
-  const filas = await todos(env, `SELECT l.id, l.titulo, l.autor, l.creador, l.creada, l.mime, m.persona, p.nombre, m.doc IS NOT NULL AS elegido, m.avance, m.cuando, m.pausa, s.k IS NOT NULL AS conectado
+  const filas = await todos(env, `SELECT l.id, l.titulo, l.autor, l.creador, l.creada, l.mime, l.corregido, m.persona, p.nombre, m.doc IS NOT NULL AS elegido, m.avance, m.cuando, m.pausa, s.k IS NOT NULL AS conectado
     FROM miembros yo JOIN lecturas l ON l.id = yo.lectura JOIN miembros m ON m.lectura = l.id JOIN personas p ON p.id = m.persona LEFT JOIN secretos s ON s.k = 'amazon:' || m.persona
     WHERE yo.persona = ? ORDER BY l.creada DESC, m.desde`, yo.id);
   const ls = new Map();
   for (const f of filas) {
-    if (!ls.has(f.id)) ls.set(f.id, { id: f.id, titulo: f.titulo, autor: f.autor, mia: f.creador === yo.id, portada: !!f.mime, cuando: 0, miembros: [] });
+    if (!ls.has(f.id)) ls.set(f.id, { id: f.id, ...presentar(f), mia: f.creador === yo.id, portada: !!f.mime, cuando: 0, miembros: [] });
     const l = ls.get(f.id), a = f.avance ? JSON.parse(f.avance) : {};
     l.cuando = Math.max(l.cuando, f.cuando);
     l.miembros.push({ id: f.persona, nombre: f.nombre, pct: a.pct ?? null, capitulo: a.capitulo ?? '', fecha: a.fecha ?? null, falla: !!a.falla, elegido: !!f.elegido, conectado: !!f.conectado, pausa: !!f.pausa, ...(f.persona === yo.id && { registros: a.registros }) });
@@ -162,9 +165,14 @@ async function actualizarFilas(env, filas) {
 const resumir = (l) => ({ id: l.id, tipo: l.tipo, titulo: l.titulo });
 // Título, autor y portada salen del archivo de quien la creó; si no trae portada, del siguiente que elija su copia.
 async function vestir(env, lectura, cred, doc) {
-  const l = await uno(env, 'SELECT autor, mime FROM lecturas WHERE id = ?', lectura);
+  const l = await uno(env, 'SELECT titulo, autor, mime, corregido FROM lecturas WHERE id = ?', lectura);
   try {
-    if (!l.autor) { const a = await amz.autor(cred, doc); if (a) await hacer(env, 'UPDATE lecturas SET autor = ? WHERE id = ?', a, lectura); }
+    if (!l.autor && !l.corregido) {
+      const a = await amz.datosLibro(cred, doc);
+      // El título de adentro del archivo suele ser mejor. Se usa si es parte del que se ve en el Kindle, para no cambiarle el nombre al libro.
+      const mejor = a.titulo.length > 1 && a.titulo.length < l.titulo.length && l.titulo.toLowerCase().includes(a.titulo.toLowerCase()) ? a.titulo : l.titulo;
+      await hacer(env, 'UPDATE lecturas SET titulo = ?, autor = ? WHERE id = ?', mejor, a.autor, lectura);
+    }
     if (!l.mime) { const p = await amz.portada(cred, doc); if (p) await hacer(env, 'UPDATE lecturas SET mime = ?, imagen = ? WHERE id = ?', p.mime, new Uint8Array(p.bytes), lectura); }
   } catch { /* sin portada la lectura anda igual */ }
 }
@@ -263,6 +271,12 @@ const acciones = {
     const cred = await pedirCredencial(env, yo), doc = (await amz.biblioteca(cred)).find((l) => l.id === d.doc);
     if (!doc) throw new Falla('libro', 404);
     await ponerCopia(env, yo, d.lectura, doc, cred);
+  },
+  async corregir(env, yo, d) {
+    if ((await esMiembro(env, yo, d.lectura)).creador !== yo.id) throw new Falla('permiso', 403);
+    const limpio = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n), titulo = limpio(d.titulo, 200);
+    if (!titulo) throw new Falla('titulo');
+    await hacer(env, 'UPDATE lecturas SET titulo = ?, autor = ?, corregido = 1 WHERE id = ?', titulo, limpio(d.autor, 120), d.lectura);
   },
   async actualizar(env, yo, d) {
     await esMiembro(env, yo, d.lectura);

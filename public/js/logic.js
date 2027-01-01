@@ -27,5 +27,26 @@ const sinExt = (s) => s.trim().replace(/\.(epub|pdf|docx?|mobi|azw3?)$/i, '');
 const igualar = (s) => sinExt(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 // Vale si a uno le sobra el subtítulo o el autor: "Dune" y "Dune: A Novel" o "Frank Herbert - Dune".
 // Si los dos traen algo distinto no se unen, para no mezclar tomos de una misma serie.
-const partes = (s) => sinExt(s).split(/[:([\])]|_ | [-–—] /).map(igualar).filter((x) => x.length > 3);
-export const sameBook = (a, b) => { const x = igualar(a), y = igualar(b); return !!x && !!y && (x === y || partes(b).includes(x) || partes(a).includes(y)); };
+const partes = (s) => sinExt(s).split(/[:([\])]|_ | (?:--?|–|—) /).map(igualar).filter((x) => x.length > 3);
+// ---- título y autor presentables ----
+// "Weir, Andy" queda "Andy Weir".
+export const flipName = (s) => { const x = s.split(',').map((y) => y.trim()); return x.length === 2 && x[0] && x[1] ? `${x[1]} ${x[0]}` : s.trim(); };
+const palabras = (s) => igualar(s).split(' ').sort().join(' ');
+// Muchos libros llegan con el nombre del archivo: "Autor - Saga 03 - Título -- Autor -- Editorial, 2008 -- ...".
+// Saca lo que se reconoce como autor, saga o fuente. Si no queda nada, deja el original.
+export function cleanBook(titulo, autor = '') {
+  const original = (titulo || '').trim(), tramos = sinExt(original).split(/\s+--\s+/);
+  // El autor de adentro del archivo puede faltar o estar mal: para limpiar vale también el que figura en el nombre.
+  const dentro = /^(unknown|desconocido|an[oó]nimo|calibre)$/i.test((autor || '').trim()) ? '' : (autor || '').trim(), fuera = tramos.length > 2 ? flipName(tramos[1]) : '', quien = dentro || fuera;
+  const nombres = [dentro, fuera].flatMap((q) => [q, ...q.split(/,\s|[;&]/)]).map(palabras).filter(Boolean);
+  const esAutor = (s) => !!palabras(s) && nombres.includes(palabras(s));
+  let t = tramos[0].replace(/_ /g, ': ').replace(/_/g, ' ').replace(/^\[[^\]]*\]\s*/, '');
+  t = t.replace(/\s*\(([^()]*)\)/g, (x, d) => (esAutor(d) || /z-?lib|libgen|anna.?s archive/i.test(d) ? '' : x)).replace(/\s+by\s+(.+)$/i, (x, d) => (esAutor(d) ? '' : x));
+  let ps = t.split(/\s+[-–—]\s+/).map((x) => x.trim()).filter(Boolean);
+  if (ps.length > 1) ps = ps.filter((x) => !esAutor(x));
+  if (ps.length > 1) ps = ps.filter((x, i) => i === ps.length - 1 || !/^.*[^\d\s]\s*#?\d{1,3}$/.test(x)); // "Dune 03"
+  return { titulo: ps.join(' - ').replace(/\s+/g, ' ').trim() || original, autor: quien };
+}
+
+export const sameBook = (a, b) => igual(a, b) || igual(cleanBook(a).titulo, cleanBook(b).titulo) || igual(cleanBook(a).titulo, b) || igual(a, cleanBook(b).titulo);
+const igual = (a, b) => { const x = igualar(a), y = igualar(b); return !!x && !!y && (x === y || partes(b).includes(x) || partes(a).includes(y)); };
